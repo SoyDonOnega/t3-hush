@@ -804,10 +804,32 @@ index a1431069..efdb8b7f 100644
                side="left"
                collapsible="offcanvas"
 diff --git a/apps/web/src/components/ChatView.tsx b/apps/web/src/components/ChatView.tsx
-index 5985f205..0b19f565 100644
+index 5985f205..e8bfce24 100644
 --- a/apps/web/src/components/ChatView.tsx
 +++ b/apps/web/src/components/ChatView.tsx
-@@ -4470,8 +4470,9 @@ export default function ChatView(props: ChatViewProps) {
+@@ -2060,11 +2060,7 @@ export default function ChatView(props: ChatViewProps) {
+     transitionGroupRef: draftHeroTransitionGroupRef,
+     composerAnchorRef: draftHeroComposerAnchorRef,
+     captureComposerRect: captureDraftHeroComposerRect,
+-  } = useDraftHeroLayoutTransition(
+-    isDraftHeroState,
+-    panelAnimationsActive,
+-    panelAnimationDurationMs,
+-  );
++  } = useDraftHeroLayoutTransition(isDraftHeroState);
+   const turnDiffSummaries = useThreadCheckpointSummaries(routeThreadDetailRef);
+   // The revert dialog reads only checkpoints, which keep their identity through tool updates.
+   const checkpoints = serverProjection?.checkpoints;
+@@ -4441,7 +4437,7 @@ export default function ChatView(props: ChatViewProps) {
+                   className="group/composer-stack pointer-events-auto relative z-10 mx-auto w-full max-w-(--chat-content-max-width)"
+                 >
+                   {isDraftHeroState ? (
+-                    <div className="absolute inset-x-0 bottom-full">
++                    <div data-draft-hero-heading className="absolute inset-x-0 bottom-full">
+                       <div
+                         // The dictation level pill floats in the same spot, so the headline steps up for it.
+                         className="pb-4 group-has-data-[composer-shoulder-tab]/composer-stack:pb-0 group-has-data-[chat-composer-dictation-pill]/composer-stack:pb-14"
+@@ -4470,8 +4466,9 @@ export default function ChatView(props: ChatViewProps) {
                    >
                      <ChildThreadApprovals threadRef={activeThreadRef} />
                      <div className="relative">
@@ -818,7 +840,7 @@ index 5985f205..0b19f565 100644
                            inert={queuedRunEdit.isSaving}
                            aria-busy={queuedRunEdit.isSaving}
                          >
-@@ -4618,9 +4619,8 @@ export default function ChatView(props: ChatViewProps) {
+@@ -4618,9 +4615,8 @@ export default function ChatView(props: ChatViewProps) {
                                    (activeThreadShell ?? activeThread)?.pullRequests
                                  }
                                  onComposerOverlayHeightChange={publishComposerOverlayHeightStable}
@@ -830,7 +852,7 @@ index 5985f205..0b19f565 100644
                                  promptRef={promptRef}
                                  composerImagesRef={composerImagesRef}
                                  composerFilesRef={composerFilesRef}
-@@ -4680,7 +4680,8 @@ export default function ChatView(props: ChatViewProps) {
+@@ -4680,7 +4676,8 @@ export default function ChatView(props: ChatViewProps) {
                              className="relative z-0"
                            >
                              {showComposerContextStrip && (
@@ -840,6 +862,64 @@ index 5985f205..0b19f565 100644
                                  <BranchToolbar
                                    forceNewWorktree={multipleModelSelections !== null}
                                    ref={branchToolbarRef}
+diff --git a/apps/web/src/components/CommandPalette.tsx b/apps/web/src/components/CommandPalette.tsx
+index f673e1e0..ee4fffc2 100644
+--- a/apps/web/src/components/CommandPalette.tsx
++++ b/apps/web/src/components/CommandPalette.tsx
+@@ -274,6 +274,7 @@ import {
+   useCommandPaletteThreadItems,
+ } from "./CommandPaletteThreadItems";
+ import { useCommandPaletteSettingsItems } from "./CommandPaletteSettingsItems";
++import { useCommandPalettePermissionItem } from "./CommandPalettePermissionItem";
+ import { useCommandPaletteThemeItems } from "./CommandPaletteThemeItems";
+ import {
+   PORT_FORWARD_GROUP_PREFIX,
+@@ -655,6 +656,7 @@ function OpenCommandPaletteDialog(props: {
+     activeThread ? scopeThreadRef(activeThread.environmentId, activeThread.id) : null,
+   );
+   const { changeThemeItem, changeAppearanceItem, themeEditorItem } = useCommandPaletteThemeItems();
++  const permissionItem = useCommandPalettePermissionItem();
+   const portForwardItem = useCommandPalettePortForwardItem({
+     activeThread: activeThread ?? null,
+     query: deferredQuery,
+@@ -1921,6 +1923,8 @@ function OpenCommandPaletteDialog(props: {
+ 
+   actionItems.push(...currentThreadActionItems);
+ 
++  actionItems.push(permissionItem);
++
+   actionItems.push({
+     kind: "action",
+     value: "action:open-file-picker",
+diff --git a/apps/web/src/components/CommandPalettePermissionItem.tsx b/apps/web/src/components/CommandPalettePermissionItem.tsx
+new file mode 100644
+index 00000000..2d827d72
+--- /dev/null
++++ b/apps/web/src/components/CommandPalettePermissionItem.tsx
+@@ -0,0 +1,23 @@
++import { ShieldCheckIcon } from "lucide-react";
++import { useGT } from "gt-react";
++
++import { useComposerHandleContext } from "../composerHandleContext";
++import { type CommandPaletteActionItem, ITEM_ICON_CLASS } from "./CommandPalette.logic";
++
++/** t3-extras: the model list no longer shows the permissions, so they open from the palette too. */
++export function useCommandPalettePermissionItem(): CommandPaletteActionItem {
++  const gt = useGT();
++  const composerRef = useComposerHandleContext();
++  return {
++    kind: "action",
++    value: "action:permissions",
++    searchTerms: ["permissions", "permisos", "access", "mode", "auto", "approval"],
++    title: gt`Permissions`,
++    icon: <ShieldCheckIcon className={ITEM_ICON_CLASS} />,
++    shortcutCommand: "composer.mode",
++    run: async () => {
++      // The closing palette gives the focus back first, which would close the list.
++      window.setTimeout(() => composerRef?.current?.openControl("composer.mode"), 250);
++    },
++  };
++}
 diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
 index 00df0acc..265401f3 100644
 --- a/apps/web/src/components/Sidebar.tsx
@@ -1017,7 +1097,7 @@ index 8a5c4a33..8e84a000 100644
    );
  }
 diff --git a/apps/web/src/components/chat/ChatComposer.tsx b/apps/web/src/components/chat/ChatComposer.tsx
-index 48e85614..5654a643 100644
+index 48e85614..57aeb5d2 100644
 --- a/apps/web/src/components/chat/ChatComposer.tsx
 +++ b/apps/web/src/components/chat/ChatComposer.tsx
 @@ -75,7 +75,6 @@ import {
@@ -1052,6 +1132,15 @@ index 48e85614..5654a643 100644
  } from "../../state/session";
  import type { ReviewCommentContext } from "../../reviewCommentContext";
  import { useComposerRestingTransition } from "./useComposerRestingTransition";
+@@ -638,7 +634,7 @@ export interface ChatComposerProps {
+   ) => void;
+   onOpenProviderSetup: (instanceId: ProviderInstanceId) => void;
+   getModelDisabledReason: (instanceId: ProviderInstanceId, model: string) => string | null;
+-  handleRuntimeModeChange: (mode: RuntimeMode) => void;
++  handleRuntimeModeChange: (mode: RuntimeMode, options?: { focusComposer?: boolean }) => void;
+ 
+   focusComposer: () => void;
+   scheduleComposerFocus: () => void;
 @@ -2496,7 +2492,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
    ) : null;
    const speechDownload = speechInput.state.phase === "idle" ? (speechInput.download ?? null) : null;
@@ -1235,11 +1324,438 @@ index 80eb2b4a..fba52dc8 100644
    const openMenuFromTitle = (event: ReactMouseEvent<HTMLButtonElement>) => {
      if (isTrailingDoubleClick(event.detail)) return;
      const rect = event.currentTarget.getBoundingClientRect();
+diff --git a/apps/web/src/components/chat/ComposerControlsBar.tsx b/apps/web/src/components/chat/ComposerControlsBar.tsx
+index a155da88..e3043092 100644
+--- a/apps/web/src/components/chat/ComposerControlsBar.tsx
++++ b/apps/web/src/components/chat/ComposerControlsBar.tsx
+@@ -24,11 +24,7 @@ import { cn } from "~/lib/utils";
+ import { resolveComposerTraitsInput } from "./composerProviderState";
+ import { useApplyThreadModelPick } from "./useApplyThreadModelPick";
+ import { useStableCallback } from "../../hooks/useStableCallback";
+-import {
+-  ComposerEffortColumn,
+-  ComposerPickerFooter,
+-  describeComposerEffort,
+-} from "./ComposerModelEffort";
++import { describeComposerEffort } from "./ComposerModelEffort";
+ import type { useComposerProviderModel } from "./useComposerProviderModel";
+ import { resolveComposerControlsOwnership } from "./composerControlsOwnership";
+ 
+@@ -60,7 +56,7 @@ export function ComposerControlsBar(props: {
+   compatibleRuntimeMode: RuntimeMode;
+   defaultRuntimeMode: RuntimeMode | undefined;
+   compatibleRuntimeModeOptions: ReadonlyArray<RuntimeModeOption>;
+-  handleRuntimeModeChange: (mode: RuntimeMode) => void;
++  handleRuntimeModeChange: ChatComposerProps["handleRuntimeModeChange"];
+   composerControlsCollapsed: boolean;
+   composerControlsHidden: boolean;
+   restingHiddenBlockCount: number;
+@@ -226,15 +222,18 @@ export function ComposerControlsBar(props: {
+       triggerShortcuts={
+         pickerOwnsModeShortcut ? "composer.effort composer.mode" : "composer.effort"
+       }
+-      effortColumn={<ComposerEffortColumn traits={traitsInput} />}
+-      footer={
+-        <ComposerPickerFooter
+-          traits={traitsInput}
+-          runtimeMode={compatibleRuntimeMode}
+-          runtimeModeOptions={compatibleRuntimeModeOptions}
+-          onRuntimeModeChange={handleRuntimeModeChange}
+-        />
+-      }
++      {...(multipleModelSelections === null
++        ? {
++            modelList: {
++              traits: traitsInput,
++              runtimeMode: compatibleRuntimeMode,
++              runtimeModeOptions: compatibleRuntimeModeOptions,
++              // The list stays open after a change, so it keeps the focus.
++              onRuntimeModeChange: (mode: RuntimeMode) =>
++                handleRuntimeModeChange(mode, { focusComposer: false }),
++            },
++          }
++        : {})}
+       terminalOpen={terminalOpen}
+       open={modelPickerOpen}
+       instanceIndicatorBackground={
+diff --git a/apps/web/src/components/chat/ComposerFooterControls.tsx b/apps/web/src/components/chat/ComposerFooterControls.tsx
+index 643216ee..bb7d2f8e 100644
+--- a/apps/web/src/components/chat/ComposerFooterControls.tsx
++++ b/apps/web/src/components/chat/ComposerFooterControls.tsx
+@@ -1,18 +1,16 @@
+ import type { ModelSelection, ProviderInstanceId, RuntimeMode } from "@t3tools/contracts";
+ import { createModelSelection } from "@t3tools/shared/model";
+ import { T, useGT, useMessages } from "gt-react";
+-import { type ComponentProps, memo, use, useId, useRef, useState } from "react";
++import { type ComponentProps, memo, use, useId, useState } from "react";
+ 
+ import { Menu as MenuPrimitive } from "@base-ui/react/menu";
+-import { Menu, MenuPopup, MenuTrigger } from "../ui/menu";
++import { useComposerHandleContext } from "../../composerHandleContext";
+ import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+ import { ComposerControl, ComposerControlIcon } from "./ComposerControl";
+-import { focusRequestedPermission, useComposerMenuProps } from "./composerEventScope";
+ import { ComposerPrimaryActions, type ComposerStopHandle } from "./ComposerPrimaryActions";
+ import { resolveModelPickerSelectedModel } from "./ModelPickerContent";
+ import { ProviderModelPicker } from "./ProviderModelPicker";
+ import { resolveRuntimeModeOption } from "./runtimeModeConfig";
+-import { useComposerMenuState } from "./useComposerMenuState";
+ import {
+   RuntimeModeLimitsTargetContext,
+   useProviderRuntimeModeLimits,
+@@ -34,63 +32,41 @@ export const ComposerFooterModeControls = memo(function ComposerFooterModeContro
+   const messages = useMessages();
+   const size = props.size ?? "sm";
+   const accessDisplay = props.accessDisplay ?? "label";
+-  const composerFloatingLayerProps = useComposerMenuProps();
+-  const [open, setOpen] = useComposerMenuState(props.hidden);
+-  const permissionsChipRef = useRef<HTMLButtonElement>(null);
++  const composerRef = useComposerHandleContext();
+   const runtimeModeOption =
+     props.runtimeModeOptions.find((option) => option.mode === props.runtimeMode) ??
+     resolveRuntimeModeOption("approval-required", messages);
+   const RuntimeModeIcon = runtimeModeOption.icon;
+-  // The chip opens the same Permissions toggle used in the model picker and the overflow menu.
++  // t3-extras: the chip opens the same list as the shortcut and the command palette.
+   const permissionsTooltip = gt`Permissions: ${{ mode: runtimeModeOption.label }}. ${{ description: runtimeModeOption.description }}`;
+   const permissionsChip = (
+-    <Menu
+-      open={open}
+-      onOpenChange={setOpen}
+-      onOpenChangeComplete={(isOpen) =>
+-        focusRequestedPermission(isOpen, permissionsChipRef.current)
+-      }
+-    >
+-      <Tooltip>
+-        <TooltipTrigger
+-          render={
+-            <MenuTrigger
+-              render={
+-                <ComposerControl
+-                  ref={permissionsChipRef}
+-                  data-composer-shortcut="composer.mode"
+-                  size={size}
+-                  // Mirrors the model trigger's trailing pe-1 so the gaps on both sides of the chip match.
+-                  className="ps-1.5"
+-                  aria-label={gt`Permissions: ${{ mode: runtimeModeOption.label }}`}
+-                />
+-              }
+-            />
+-          }
+-        >
+-          <ComposerControlIcon
+-            icon={RuntimeModeIcon}
++    <Tooltip>
++      <TooltipTrigger
++        render={
++          <ComposerControl
+             size={size}
+-            // Match the label, not full foreground: the chip's presence already marks the mode.
+-            {...(props.emphasized ? { className: "text-current" } : {})}
++            // Mirrors the model trigger's trailing pe-1 so the gaps on both sides of the chip match.
++            className="ps-1.5"
++            aria-label={gt`Permissions: ${{ mode: runtimeModeOption.label }}`}
++            onClick={() => composerRef?.current?.openControl("composer.mode")}
+           />
+-          <span
+-            data-composer-control-label
+-            className={accessDisplay === "icon" ? "sr-only" : undefined}
+-          >
+-            {runtimeModeOption.label}
+-          </span>
+-        </TooltipTrigger>
+-        <TooltipPopup side="top">{permissionsTooltip}</TooltipPopup>
+-      </Tooltip>
+-      <MenuPopup align="start" {...composerFloatingLayerProps}>
+-        <ComposerPermissionsSection
+-          runtimeMode={props.runtimeMode}
+-          runtimeModeOptions={props.runtimeModeOptions}
+-          onRuntimeModeChange={props.onRuntimeModeChange}
++        }
++      >
++        <ComposerControlIcon
++          icon={RuntimeModeIcon}
++          size={size}
++          // Match the label, not full foreground: the chip's presence already marks the mode.
++          {...(props.emphasized ? { className: "text-current" } : {})}
+         />
+-      </MenuPopup>
+-    </Menu>
++        <span
++          data-composer-control-label
++          className={accessDisplay === "icon" ? "sr-only" : undefined}
++        >
++          {runtimeModeOption.label}
++        </span>
++      </TooltipTrigger>
++      <TooltipPopup side="top">{permissionsTooltip}</TooltipPopup>
++    </Tooltip>
+   );
+ 
+   return accessDisplay === "hidden" ? null : permissionsChip;
+@@ -338,7 +314,12 @@ export function ComposerModelPicker({
+         : {})}
+       onInstanceModelChange={(instanceId, model) => {
+         onMultipleModelSelectionsChange(null);
+-        onProviderModelSelect(instanceId, model);
++        // t3-extras: the short list stays open, so it keeps the focus.
++        onProviderModelSelect(
++          instanceId,
++          model,
++          pickerProps.modelList ? { focusComposer: false } : undefined,
++        );
+       }}
+     />
+   );
+diff --git a/apps/web/src/components/chat/ComposerModelList.tsx b/apps/web/src/components/chat/ComposerModelList.tsx
+new file mode 100644
+index 00000000..883395e4
+--- /dev/null
++++ b/apps/web/src/components/chat/ComposerModelList.tsx
+@@ -0,0 +1,224 @@
++import {
++  isReasoningControl,
++  selectableProviderOptionChoices,
++} from "@t3tools/client-runtime/model-traits";
++import type { ProviderInstanceId, RuntimeMode } from "@t3tools/contracts";
++import { useGT } from "gt-react";
++import { type KeyboardEvent, type ReactNode, type Ref, use, useId } from "react";
++
++import { cn } from "~/lib/utils";
++import {
++  RuntimeModeLimitsTargetContext,
++  useProviderRuntimeModeLimits,
++} from "../../state/runtimeModeLimits";
++import type { RuntimeModeOption } from "./ComposerFooterControls";
++import { type TraitsSelectionInput, useTraitsSelection } from "./TraitsPicker";
++
++// t3-extras: the composer's model picker is one short list. Up and Down change the model, Left and
++// Right its effort, and Enter closes it. The permissions shortcut shows its modes in the same list.
++
++export interface ComposerModelListInput {
++  readonly traits: TraitsSelectionInput | null;
++  readonly runtimeMode: RuntimeMode;
++  readonly runtimeModeOptions: ReadonlyArray<RuntimeModeOption>;
++  readonly onRuntimeModeChange: (mode: RuntimeMode) => void;
++}
++
++export interface ComposerModelRow {
++  readonly instanceId: ProviderInstanceId;
++  readonly slug: string;
++  readonly label: string;
++  readonly disabled: boolean;
++}
++
++interface ListRow {
++  readonly key: string;
++  readonly label: string;
++  readonly selected: boolean;
++  readonly disabled: boolean;
++  readonly pick: () => void;
++}
++
++function RowList(props: {
++  label: string;
++  rows: ReadonlyArray<ListRow>;
++  listRef: Ref<HTMLDivElement>;
++  onClose: () => void;
++  onStep?: ((direction: 1 | -1) => void) | undefined;
++  trailing?: ReactNode;
++}) {
++  const id = useId();
++  const selectedIndex = props.rows.findIndex((row) => row.selected);
++  const onKeyDown = (event: KeyboardEvent) => {
++    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
++    if (event.key === "Enter" || event.key === " ") {
++      if (!event.repeat) props.onClose();
++    } else if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
++      props.onStep?.(event.key === "ArrowRight" ? 1 : -1);
++    } else if (event.key === "ArrowUp" || event.key === "ArrowDown") {
++      const direction = event.key === "ArrowDown" ? 1 : -1;
++      const ahead =
++        direction === 1
++          ? props.rows.slice(selectedIndex + 1)
++          : props.rows.slice(0, Math.max(selectedIndex, 0)).toReversed();
++      ahead.find((row) => !row.disabled)?.pick();
++    } else {
++      return;
++    }
++    event.preventDefault();
++    event.stopPropagation();
++  };
++  return (
++    <div
++      ref={props.listRef}
++      role="listbox"
++      tabIndex={0}
++      aria-label={props.label}
++      aria-activedescendant={selectedIndex < 0 ? undefined : `${id}-${selectedIndex}`}
++      data-model-picker-content
++      data-composer-model-list
++      className="max-h-(--available-height) w-70 overflow-y-auto p-1.5 text-sm outline-none"
++      onKeyDown={onKeyDown}
++    >
++      {props.rows.map((row, index) => (
++        <div
++          key={row.key}
++          id={`${id}-${index}`}
++          role="option"
++          aria-selected={row.selected}
++          aria-disabled={row.disabled || undefined}
++          className={cn(
++            "flex h-8.5 cursor-pointer items-center gap-2.5 whitespace-nowrap rounded-md px-2.5",
++            row.selected ? "text-foreground" : "text-muted-foreground hover:text-foreground",
++            row.disabled && "pointer-events-none opacity-40",
++          )}
++          onClick={() => {
++            if (row.selected) props.onClose();
++            else row.pick();
++          }}
++        >
++          <span className="min-w-0 flex-1 truncate">{row.label}</span>
++          {row.selected ? props.trailing : null}
++        </div>
++      ))}
++    </div>
++  );
++}
++
++type ModelListProps = {
++  rows: ReadonlyArray<ComposerModelRow>;
++  selectedKey: string;
++  onPick: (instanceId: ProviderInstanceId, model: string) => void;
++  listRef: Ref<HTMLDivElement>;
++  onClose: () => void;
++};
++
++export const composerModelRowKey = (instanceId: ProviderInstanceId, slug: string) =>
++  `${instanceId}:${slug}`;
++
++function toListRows(props: ModelListProps): ReadonlyArray<ListRow> {
++  return props.rows.map((row) => {
++    const key = composerModelRowKey(row.instanceId, row.slug);
++    return {
++      key,
++      label: row.label,
++      selected: key === props.selectedKey,
++      disabled: row.disabled,
++      pick: () => props.onPick(row.instanceId, row.slug),
++    };
++  });
++}
++
++function ModelsWithEffort(props: ModelListProps & { traits: TraitsSelectionInput }) {
++  const gt = useGT();
++  const traits = useTraitsSelection(props.traits);
++  const effort = traits.selectDescriptors.find((descriptor) => isReasoningControl(descriptor));
++  const choices = effort ? selectableProviderOptionChoices(effort) : [];
++  // The word "ultrathink" in the prompt sets the effort, so it cannot be changed here.
++  const locked =
++    traits.modelIsUnavailable ||
++    (effort?.id === traits.primarySelectDescriptor?.id && traits.ultrathinkInBodyText);
++  const current = effort
++    ? choices.findIndex((option) => option.id === traits.selectValue(effort))
++    : -1;
++  const step = (direction: 1 | -1) => {
++    const next = choices[current + direction];
++    if (effort && next && !locked) traits.changeSelect(effort, next.id);
++  };
++  const arrow = (direction: 1 | -1) => (
++    <button
++      type="button"
++      tabIndex={-1}
++      aria-label={direction === 1 ? gt`Increase effort` : gt`Decrease effort`}
++      className={cn(
++        "cursor-pointer px-1.5 py-1 hover:text-foreground",
++        (locked || !choices[current + direction]) && "pointer-events-none opacity-30",
++      )}
++      // The list keeps the focus, so the arrow keys go on working after a click.
++      onPointerDown={(event) => event.preventDefault()}
++      onMouseDown={(event) => event.preventDefault()}
++      onClick={(event) => {
++        event.stopPropagation();
++        step(direction);
++      }}
++    >
++      {direction === 1 ? "›" : "‹"}
++    </button>
++  );
++  return (
++    <RowList
++      label={gt`Choose model`}
++      rows={toListRows(props)}
++      listRef={props.listRef}
++      onClose={props.onClose}
++      onStep={step}
++      trailing={
++        choices[current] ? (
++          <span className="-me-1.5 flex items-center text-muted-foreground" aria-live="polite">
++            {arrow(-1)}
++            {choices[current].label}
++            {arrow(1)}
++          </span>
++        ) : null
++      }
++    />
++  );
++}
++
++export function ComposerModelList(props: ModelListProps & { traits: TraitsSelectionInput | null }) {
++  const gt = useGT();
++  if (props.traits) return <ModelsWithEffort {...props} traits={props.traits} />;
++  return (
++    <RowList
++      label={gt`Choose model`}
++      rows={toListRows(props)}
++      listRef={props.listRef}
++      onClose={props.onClose}
++    />
++  );
++}
++
++export function ComposerPermissionList(props: {
++  input: ComposerModelListInput;
++  listRef: Ref<HTMLDivElement>;
++  onClose: () => void;
++}) {
++  const gt = useGT();
++  const { input } = props;
++  // Mounted only while the list is open, so this asks the server again each time.
++  useProviderRuntimeModeLimits(use(RuntimeModeLimitsTargetContext), "picker");
++  return (
++    <RowList
++      label={gt`Permissions`}
++      rows={input.runtimeModeOptions.map((option) => ({
++        key: option.mode,
++        label: option.label,
++        selected: option.mode === input.runtimeMode,
++        disabled: option.disabledReason !== undefined,
++        pick: () => input.onRuntimeModeChange(option.mode),
++      }))}
++      listRef={props.listRef}
++      onClose={props.onClose}
++    />
++  );
++}
 diff --git a/apps/web/src/components/chat/ComposerPrimaryActions.tsx b/apps/web/src/components/chat/ComposerPrimaryActions.tsx
-index 04dca316..e098a448 100644
+index 04dca316..4ee783e5 100644
 --- a/apps/web/src/components/chat/ComposerPrimaryActions.tsx
 +++ b/apps/web/src/components/chat/ComposerPrimaryActions.tsx
-@@ -416,7 +416,8 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
+@@ -183,9 +183,11 @@ function StopGenerationButton({
+         <button
+           type="button"
+           className={cn(
+-            "flex shrink-0 cursor-pointer items-center justify-center rounded-full bg-destructive/90 text-white shadow-xs shadow-destructive/24 inset-shadow-control-highlight transition-colors duration-150 hover:bg-destructive active:inset-shadow-control-pressed active:shadow-none disabled:cursor-default disabled:opacity-64 disabled:hover:bg-destructive/90 [&_svg]:pointer-events-none",
+-            insidePendingAction ? "size-8 sm:size-7" : "size-8 sm:h-8 sm:w-8",
++            // t3-extras: a quiet square at the left, so the model at the right never moves.
++            "flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors duration-150 hover:text-foreground disabled:cursor-default disabled:opacity-64 [&_svg]:pointer-events-none",
++            !insidePendingAction && "-order-1 -ms-2",
+           )}
++          data-composer-stop=""
+           onPointerDown={preserveComposerFocusOnPointerDown ? preventPointerFocus : undefined}
+           disabled={!canOperateThread || isStopDisabled}
+           onClick={onStop}
+@@ -416,7 +418,8 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
  
    if (
      (canInterrupt || stopPhase === "pending" || stopPhase === "timedOut") &&
@@ -1249,13 +1765,13 @@ index 04dca316..e098a448 100644
      !isEditingQueuedMessage &&
      !isSendHeld
    ) {
-@@ -533,7 +534,8 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
+@@ -533,7 +536,8 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
      </button>
    );
  
 -  const submit = (
-+  // t3-extras: Enter sends, so the button shows only when it does or reports something else.
-+  const submit = !(showResume || isEditingQueuedMessage || isSendHeld) ? null : (
++  // t3-extras: Enter sends, so the button shows only when it does something else.
++  const submit = !(showResume || isEditingQueuedMessage) ? null : (
      <Tooltip key="submit">
        <TooltipTrigger render={<span className="inline-flex" />}>{sendButton}</TooltipTrigger>
        <TooltipPopup>{submitTooltip}</TooltipPopup>
@@ -1351,6 +1867,184 @@ index 8d285347..0b4f3173 100644
          </p>
        )}
        {groupName === null || !sendsToGroup ? null : (
+diff --git a/apps/web/src/components/chat/ProviderModelPicker.tsx b/apps/web/src/components/chat/ProviderModelPicker.tsx
+index 6d33b6ab..cd1fca61 100644
+--- a/apps/web/src/components/chat/ProviderModelPicker.tsx
++++ b/apps/web/src/components/chat/ProviderModelPicker.tsx
+@@ -28,6 +28,14 @@ import { ChatGptSharingControl } from "./ChatGptSharingControl";
+ import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
+ import { ModelEsque, getDisplayModelName, getTriggerDisplayModelName } from "./providerIconUtils";
+ import {
++  ComposerModelList,
++  type ComposerModelListInput,
++  type ComposerModelRow,
++  ComposerPermissionList,
++  composerModelRowKey,
++} from "./ComposerModelList";
++import {
++  isProviderInstancePickerReady,
+   resolveProviderInstanceInitials,
+   shouldShowInstanceBadge,
+   type ProviderInstanceEntry,
+@@ -140,6 +148,8 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
+    */
+   effortColumn?: ReactNode;
+   footer?: ReactNode;
++  /** t3-extras: shows one short list in place of the search, the rail, the column and the footer. */
++  modelList?: ComposerModelListInput;
+ }) {
+   const composerFloatingLayerProps = useComposerMenuProps();
+   const [uncontrolledIsMenuOpen, setUncontrolledIsMenuOpen] = useState(false);
+@@ -164,6 +174,8 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
+   const searchInputRef = useRef<HTMLInputElement>(null);
+   const triggerRef = useRef<HTMLButtonElement>(null);
+   const popupRef = useRef<HTMLDivElement | null>(null);
++  const modelListRef = useRef<HTMLDivElement | null>(null);
++  const [permissionsShown, setPermissionsShown] = useState(false);
+   // Touch opens on the popup itself so the on-screen keyboard stays down until the search is tapped.
+   const isCoarsePointer = useMediaQuery({ pointer: "coarse" });
+   const size = props.size ?? "sm";
+@@ -229,6 +241,11 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
+     return row != null;
+   };
+   const openTarget = (target: "effort" | "permissions") => {
++    if (props.modelList) {
++      setPermissionsShown(target === "permissions");
++      window.requestAnimationFrame(() => modelListRef.current?.focus({ preventScroll: true }));
++      return;
++    }
+     if (target === "effort") {
+       focusEffort("any");
+       return;
+@@ -241,6 +258,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
+   const handleInstanceModelChange = (instanceId: ProviderInstanceId, model: string) => {
+     if (props.disabled) return;
+     props.onInstanceModelChange(instanceId, model);
++    if (props.modelList) return;
+     if (!docked) {
+       setIsMenuOpen(false);
+       return;
+@@ -316,6 +334,37 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
+     "data-chat-provider-model-picker-label": "true",
+   } as const;
+ 
++  // t3-extras: current models only. An older or hidden one shows while the thread uses it.
++  const modelRows: ReadonlyArray<ComposerModelRow> = !props.modelList
++    ? []
++    : props.instanceEntries.flatMap((entry) => {
++        const isActive = entry.instanceId === activeInstanceId;
++        const matchesLock =
++          props.lockedProvider === null ||
++          (entry.driverKind === props.lockedProvider &&
++            (!props.lockedContinuationGroupKey ||
++              entry.continuationGroupKey === props.lockedContinuationGroupKey));
++        if (!isActive && (!matchesLock || !isProviderInstancePickerReady(entry))) return [];
++        const options = props.modelOptionsByInstance.get(entry.instanceId) ?? [];
++        const shown = options.filter(
++          (option) =>
++            (isActive && option.slug === selectedModel?.slug) ||
++            (!option.isLegacy && !option.isUnavailable),
++        );
++        const all =
++          isActive && selectedModel && !shown.some((option) => option.slug === selectedModel.slug)
++            ? [selectedModel, ...shown]
++            : shown;
++        return all.map((option) => ({
++          instanceId: entry.instanceId,
++          slug: option.slug,
++          label: getTriggerDisplayModelName(option, entry.driverKind),
++          disabled:
++            props.disabled === true ||
++            (props.getModelDisabledReason?.(entry.instanceId, option.slug) ?? null) !== null,
++        }));
++      });
++
+   const picker = (
+     <ModelPickerContent
+       searchInputRef={searchInputRef}
+@@ -378,7 +427,8 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
+       }}
+       onOpenChangeComplete={(open) => {
+         const target = takeOpenTarget(triggerRef.current);
+-        if (open && docked && target) openTarget(target);
++        if (open && (docked || props.modelList) && target) openTarget(target);
++        if (!open) setPermissionsShown(false);
+       }}
+     >
+       <PopoverTrigger
+@@ -395,7 +445,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
+             data-chat-provider-model-picker="true"
+             data-composer-shortcut={props.triggerShortcuts}
+             onClick={(event) => {
+-              if (!isMenuOpen || !docked) return;
++              if (!isMenuOpen || (!docked && !props.modelList)) return;
+               const target = takeOpenTarget(triggerRef.current);
+               if (!target) return;
+               // A shortcut aimed at the open picker moves within it instead of closing it.
+@@ -486,6 +536,12 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
+       <PopoverPopup
+         {...(props.isComposerOwned ? composerFloatingLayerProps : {})}
+         aria-label={gt`Choose model`}
++        // t3-extras: the popup itself never keeps the focus, so the arrow keys always reach the list.
++        onFocus={(event) => {
++          if (event.target === event.currentTarget) {
++            modelListRef.current?.focus({ preventScroll: true });
++          }
++        }}
+         ref={(popup) => {
+           popupRef.current = popup;
+           const unlock = lockBackgroundScroll(popup);
+@@ -494,18 +550,38 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
+             unlock?.();
+           };
+         }}
+-        initialFocus={isCoarsePointer ? popupRef : searchInputRef}
++        initialFocus={props.modelList ? modelListRef : isCoarsePointer ? popupRef : searchInputRef}
+         align={props.popupAlign ?? "start"}
+         // Docked, the popup opens above the composer and slides over it when that space is short,
+         // so a short window gets its full height (Floating UI sizes to the viewport) instead of a sliver.
+-        {...(docked
++        {...(docked || props.modelList
+           ? { side: "top" as const, collisionAvoidance: { side: "shift", align: "shift" } as const }
+           : {})}
+         className="before:hidden"
+         padding="none"
+         touchBackdrop
+       >
+-        {props.effortColumn ? (
++        {props.modelList ? (
++          permissionsShown ? (
++            <ComposerPermissionList
++              input={props.modelList}
++              listRef={modelListRef}
++              onClose={() => setIsMenuOpen(false)}
++            />
++          ) : (
++            <ComposerModelList
++              rows={modelRows}
++              selectedKey={composerModelRowKey(
++                activeInstanceId,
++                selectedModel?.slug ?? props.model,
++              )}
++              traits={props.modelList.traits}
++              onPick={handleInstanceModelChange}
++              listRef={modelListRef}
++              onClose={() => setIsMenuOpen(false)}
++            />
++          )
++        ) : props.effortColumn ? (
+           <DockedPickerContext value={{ modelLabel: triggerTitle }}>
+             <div className="flex max-h-(--available-height) flex-col">
+               {/* One fixed height, so a model with more options never resizes the popup. Short
+@@ -532,7 +608,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
+         ) : (
+           picker
+         )}
+-        {props.selectedModels === undefined && !docked ? (
++        {props.selectedModels === undefined && !docked && !props.modelList ? (
+           <ChatGptSharingControl provider={activeEntry?.snapshot ?? null} />
+         ) : null}
+       </PopoverPopup>
 diff --git a/apps/web/src/components/chat/composerCommandKey.test.ts b/apps/web/src/components/chat/composerCommandKey.test.ts
 index 155f83c9..2fdd409e 100644
 --- a/apps/web/src/components/chat/composerCommandKey.test.ts
@@ -1402,6 +2096,127 @@ index 8430972d..7afc2730 100644
        acceptedSuggestion !== null &&
        !menuIsActive &&
        !event.shiftKey &&
+diff --git a/apps/web/src/components/chat/composerControlsOwnership.ts b/apps/web/src/components/chat/composerControlsOwnership.ts
+index fd453a48..daef4b80 100644
+--- a/apps/web/src/components/chat/composerControlsOwnership.ts
++++ b/apps/web/src/components/chat/composerControlsOwnership.ts
+@@ -25,7 +25,7 @@ export function resolveComposerControlsOwnership(input: {
+     hiddenBlockCount: hiddenBlockIds.length,
+     hiddenBlockIds,
+     overflowShowsPermissions,
+-    /** Without a visible chip or an overflow menu holding it, the model picker answers composer.mode. */
+-    pickerOwnsModeShortcut: !overflowShowsPermissions && (accessDisplay === "hidden" || modeHidden),
++    /** t3-extras: the chip opens the picker's list, so only an overflow menu takes the shortcut. */
++    pickerOwnsModeShortcut: !overflowShowsPermissions,
+   };
+ }
+diff --git a/apps/web/src/components/chat/useComposerSelection.ts b/apps/web/src/components/chat/useComposerSelection.ts
+index e8e9749a..b1d0d2a9 100644
+--- a/apps/web/src/components/chat/useComposerSelection.ts
++++ b/apps/web/src/components/chat/useComposerSelection.ts
+@@ -96,14 +96,14 @@ export function useComposerSelection(input: ComposerSelectionInput) {
+   const setDraftThreadContext = useComposerDraftStore((store) => store.setDraftThreadContext);
+   const applyThreadModelPick = useApplyThreadModelPick();
+ 
+-  const handleRuntimeModeChange = (mode: RuntimeMode) => {
++  const handleRuntimeModeChange = (mode: RuntimeMode, options?: { focusComposer?: boolean }) => {
+     if (mode === runtimeMode) return;
+     cancelHeldComposerSend(composerTargetKey(composerDraftTarget));
+     setComposerDraftRuntimeMode(composerDraftTarget, mode);
+     if (isLocalDraftThread) {
+       setDraftThreadContext(composerDraftTarget, { runtimeMode: mode });
+     }
+-    scheduleComposerFocus();
++    if (options?.focusComposer !== false) scheduleComposerFocus();
+   };
+   const handleRuntimeModeChangeStable = useStableCallback(handleRuntimeModeChange);
+ 
+diff --git a/apps/web/src/components/chat/useComposerSend.ts b/apps/web/src/components/chat/useComposerSend.ts
+index 02450ff2..6da15762 100644
+--- a/apps/web/src/components/chat/useComposerSend.ts
++++ b/apps/web/src/components/chat/useComposerSend.ts
+@@ -114,6 +114,7 @@ import { environmentServerConfigsAtom, serverEnvironment } from "../../state/ser
+ import { useAtomCommand } from "../../state/use-atom-command";
+ import { startComposerTurn, threadEnvironment } from "../../state/threads";
+ import { vcsEnvironment } from "../../state/vcs";
++import { animateNextMessage } from "../../lib/sendTransition";
+ import { runMobileComposerTransition } from "./draftHeroTransition";
+ import { useClientSettingsHydrated } from "../../hooks/useSettings";
+ import { useStableCallback } from "../../hooks/useStableCallback";
+@@ -1279,6 +1280,7 @@ export function useComposerSend(input: ComposerSendInput) {
+     // Uploads finish after the message shows as sending; the turn starts once they land.
+     if (turnUsesAttachmentUploads) startDraftAttachmentUploads(composerAttachmentsSnapshot);
+ 
++    if (isCurrentRouteThread()) animateNextMessage();
+     if (
+       isCurrentRouteThread() &&
+       multipleModelSelections === null &&
+diff --git a/apps/web/src/components/chat/useDraftHeroLayoutTransition.ts b/apps/web/src/components/chat/useDraftHeroLayoutTransition.ts
+index adecfc68..4f0cf8c4 100644
+--- a/apps/web/src/components/chat/useDraftHeroLayoutTransition.ts
++++ b/apps/web/src/components/chat/useDraftHeroLayoutTransition.ts
+@@ -1,15 +1,14 @@
+ import { useStableCallback } from "../../hooks/useStableCallback";
+ import { useLayoutEffect, useRef } from "react";
+ import {
+-  DRAFT_HERO_TRANSITION_ANIMATION_ID,
+-  DRAFT_HERO_TRANSITION_EASING,
+-} from "./draftHeroTransition";
++  fadeOutHeading,
++  SEND_TRANSITION_EASING,
++  SEND_TRANSITION_MS,
++  sendTransitionAllowed,
++} from "../../lib/sendTransition";
++import { DRAFT_HERO_TRANSITION_ANIMATION_ID } from "./draftHeroTransition";
+ 
+-export function useDraftHeroLayoutTransition(
+-  isDraftHeroState: boolean,
+-  animationsActive: boolean,
+-  animationDurationMs: number,
+-) {
++export function useDraftHeroLayoutTransition(isDraftHeroState: boolean) {
+   const transitionGroupRef = useRef<HTMLDivElement | null>(null);
+   const composerAnchorRef = useRef<HTMLDivElement | null>(null);
+   const previousStateRef = useRef(isDraftHeroState);
+@@ -17,6 +16,9 @@ export function useDraftHeroLayoutTransition(
+   const animationRef = useRef<Animation | null>(null);
+   const captureComposerRect = useStableCallback(() => {
+     previousComposerRectRef.current = composerAnchorRef.current?.getBoundingClientRect() ?? null;
++    fadeOutHeading(
++      transitionGroupRef.current?.querySelector<HTMLElement>("[data-draft-hero-heading]") ?? null,
++    );
+   });
+ 
+   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measures the committed composer rect and starts a FLIP Web Animation before paint
+@@ -33,7 +35,7 @@ export function useDraftHeroLayoutTransition(
+     const previousComposerRect = previousComposerRectRef.current;
+     if (
+       stateChanged &&
+-      animationsActive &&
++      sendTransitionAllowed() &&
+       !mobileComposerTransitionActive &&
+       transitionGroup &&
+       previousComposerRect &&
+@@ -49,8 +51,8 @@ export function useDraftHeroLayoutTransition(
+             { transform: "translate3d(0, 0, 0)" },
+           ],
+           {
+-            duration: animationDurationMs,
+-            easing: DRAFT_HERO_TRANSITION_EASING,
++            duration: SEND_TRANSITION_MS,
++            easing: SEND_TRANSITION_EASING,
+           },
+         );
+         animation.id = DRAFT_HERO_TRANSITION_ANIMATION_ID;
+@@ -64,7 +66,7 @@ export function useDraftHeroLayoutTransition(
+     }
+     previousStateRef.current = isDraftHeroState;
+     previousComposerRectRef.current = nextComposerRect;
+-  }, [animationDurationMs, animationsActive, isDraftHeroState]);
++  }, [isDraftHeroState]);
+ 
+   return { transitionGroupRef, composerAnchorRef, captureComposerRect } as const;
+ }
 diff --git a/apps/web/src/components/chat/useThreadLifecycle.tsx b/apps/web/src/components/chat/useThreadLifecycle.tsx
 index b354366c..588fbbcc 100644
 --- a/apps/web/src/components/chat/useThreadLifecycle.tsx
@@ -1992,10 +2807,10 @@ index 67b11e60..6209e5fe 100644
      unsnoozeThread,
      pinThread,
 diff --git a/apps/web/src/index.css b/apps/web/src/index.css
-index ae43e5fc..814fecb6 100644
+index ae43e5fc..b26a5b69 100644
 --- a/apps/web/src/index.css
 +++ b/apps/web/src/index.css
-@@ -2916,3 +2916,179 @@ code {
+@@ -2916,3 +2916,187 @@ code {
  .messages-timeline-scroll:focus-visible {
    outline: none;
  }
@@ -2112,6 +2927,14 @@ index ae43e5fc..814fecb6 100644
 +[data-slot="composer-host"] {
 +  box-shadow: none;
 +}
++@keyframes composer-stop-in {
++  from {
++    opacity: 0;
++  }
++}
++[data-composer-stop] {
++  animation: composer-stop-in 300ms 250ms ease-out backwards;
++}
 +/* Under the heading of a new thread the line would only cut the page in two. */
 +[data-new-thread] [data-chat-composer-main-surface="true"] {
 +  border-top-color: transparent;
@@ -2135,7 +2958,7 @@ index ae43e5fc..814fecb6 100644
 +    padding-inline: 3px;
 +  }
 +  /* The model's own padding would keep its name away from the end of the line. */
-+  [data-chat-composer-footer-controls="true"]:last-child {
++  [data-chat-composer-footer-controls="true"]:not(:has(~ :not([data-composer-stop]))) {
 +    margin-inline-end: -10px;
 +  }
 +}
@@ -2426,6 +3249,82 @@ index 00000000..9a209dba
 +      '[data-workspace-area="composer"] [contenteditable="true"]',
 +    ),
 +  ).find((box) => box.closest("[data-side-chat-pane]") === null && box.checkVisibility());
++}
+diff --git a/apps/web/src/lib/sendTransition.ts b/apps/web/src/lib/sendTransition.ts
+new file mode 100644
+index 00000000..b1d0e3b3
+--- /dev/null
++++ b/apps/web/src/lib/sendTransition.ts
+@@ -0,0 +1,70 @@
++// t3-extras: sending a message moves on its own clock, also with the panel animations turned off.
++export const SEND_TRANSITION_MS = 460;
++export const SEND_TRANSITION_EASING = "cubic-bezier(0.22, 1, 0.36, 1)";
++
++const MESSAGE_SELECTOR = "[data-user-message-body]";
++const MESSAGE_WAIT_MS = 1500;
++
++export function sendTransitionAllowed(): boolean {
++  return !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
++}
++
++/** Fades the heading of a new thread out where it was, while the message box moves down. */
++export function fadeOutHeading(heading: HTMLElement | null) {
++  if (!heading || !sendTransitionAllowed()) return;
++  const { left, top, width, height } = heading.getBoundingClientRect();
++  const copy = heading.cloneNode(true) as HTMLElement;
++  copy.inert = true;
++  copy.setAttribute("aria-hidden", "true");
++  Object.assign(copy.style, {
++    position: "fixed",
++    inset: "auto",
++    left: `${left}px`,
++    top: `${top}px`,
++    width: `${width}px`,
++    height: `${height}px`,
++    pointerEvents: "none",
++    zIndex: "30",
++  });
++  document.body.append(copy);
++  const remove = () => copy.remove();
++  copy
++    .animate([{ opacity: 1 }, { opacity: 0, transform: "translateY(-10px)" }], {
++      duration: 200,
++      easing: "ease-out",
++      fill: "forwards",
++    })
++    .finished.then(remove, remove);
++}
++
++let stopWaiting: (() => void) | null = null;
++
++/** The message that shows next in the chat rises into its place from the message box. */
++export function animateNextMessage() {
++  stopWaiting?.();
++  if (!sendTransitionAllowed()) return;
++  const earlier = new Set(document.querySelectorAll(MESSAGE_SELECTOR));
++  const observer = new MutationObserver(() => {
++    const message = Array.from(document.querySelectorAll<HTMLElement>(MESSAGE_SELECTOR)).findLast(
++      (candidate) => !earlier.has(candidate),
++    );
++    if (!message) return;
++    stopWaiting?.();
++    const bubble = message.closest<HTMLElement>("[data-user-message-bubble]") ?? message;
++    bubble.animate(
++      [
++        { opacity: 0, transform: "translateY(56px)" },
++        { opacity: 1, offset: 0.6 },
++        { opacity: 1, transform: "none" },
++      ],
++      { duration: SEND_TRANSITION_MS, easing: SEND_TRANSITION_EASING },
++    );
++  });
++  const timer = window.setTimeout(() => stopWaiting?.(), MESSAGE_WAIT_MS);
++  stopWaiting = () => {
++    observer.disconnect();
++    window.clearTimeout(timer);
++    stopWaiting = null;
++  };
++  observer.observe(document.body, { childList: true, subtree: true });
 +}
 diff --git a/apps/web/src/lib/settledHistory.test.ts b/apps/web/src/lib/settledHistory.test.ts
 new file mode 100644
