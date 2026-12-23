@@ -41,7 +41,7 @@ index dac9676c..149b8160 100644
        disablePointerDismissal
        onOpenChange={(nextOpen, eventDetails) => {
 diff --git a/apps/web/src/components/AppSidebarLayout.tsx b/apps/web/src/components/AppSidebarLayout.tsx
-index a1431069..54b7e63a 100644
+index a1431069..e5f0d631 100644
 --- a/apps/web/src/components/AppSidebarLayout.tsx
 +++ b/apps/web/src/components/AppSidebarLayout.tsx
 @@ -1,8 +1,14 @@
@@ -85,19 +85,61 @@ index a1431069..54b7e63a 100644
  import { isElectron } from "../env";
  import {
    releaseThreadUndoShortcut,
-@@ -27,7 +48,10 @@ import {
+@@ -27,7 +48,15 @@ import {
  } from "../keybindings";
  import { isEditableFocused } from "../lib/editableFocus";
  import { isPreviewFocused } from "../lib/previewFocus";
 -import { isTerminalFocused } from "../lib/terminalFocus";
 +import { reopenLastClosedDraft } from "../lib/closedDrafts";
 +import { lastSettledAt } from "../lib/settledHistory";
-+import { clearThreadSearchBox, THREAD_SEARCH_SELECTOR } from "../lib/threadSearch";
++import { findMessageBox } from "../lib/messageBox";
++import {
++  clearThreadSearchBox,
++  THREAD_FILTER_CLOSED_EVENT,
++  THREAD_SEARCH_SELECTOR,
++} from "../lib/threadSearch";
 +import { enterNextThreadInComposer, isTerminalFocused } from "../lib/terminalFocus";
  import { isModelPickerOpen } from "../modelPickerVisibility";
  import { isRightPanelOpen, selectActiveRightPanel, useRightPanelStore } from "../rightPanelStore";
  import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
-@@ -296,6 +320,32 @@ function registerThreadUndoCommands(
+@@ -44,7 +73,7 @@ import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
+ import { RecentThreadSwitcher } from "./recentThreads/RecentThreadSwitcher";
+ import ThreadSidebar from "./Sidebar";
+ import { SidebarBrandWidthProbe } from "./sidebar/SidebarChrome";
+-import { isAppModalPage } from "./sidebar/mainAppLocation";
++import { isAppModalPage, navigateToMainApp } from "./sidebar/mainAppLocation";
+ import type { SidebarRouteReveal } from "./sidebar/routeReveal";
+ import { useSidebarStageBackdropVariant } from "./SidebarStageBackdrop";
+ import {
+@@ -203,7 +232,7 @@ function registerWorkspaceFocusCommands(router: AnyRouter): () => void {
+   };
+ }
+ 
+-// Escape leaves the pull requests page when no scope (a selection, a dialog,
++// Escape leaves the pull requests and issues pages for the chat, ready to write, when no scope (a selection, a dialog,
+ // a drag) claimed it, so it observes after every other scope.
+ function registerPullRequestsEscapeCommand(router: AnyRouter): () => void {
+   return registerCommands(
+@@ -211,15 +240,12 @@ function registerPullRequestsEscapeCommand(router: AnyRouter): () => void {
+     {
+       observe: (event, consumed) => {
+         if (consumed || event.repeat || event.isComposing || event.key !== "Escape") return;
+-        if (router.state.location.pathname !== "/pull-requests") return;
++        if (!/^\/(pull-requests|issues)\/?$/.test(router.state.location.pathname)) return;
+         event.preventDefault();
+         const activeElement = document.activeElement;
+         if (activeElement instanceof HTMLElement) activeElement.blur();
+-        if (router.state.location.state.__TSR_index !== 0) {
+-          window.history.back();
+-          return;
+-        }
+-        void router.navigate({ to: "/" });
++        enterNextThreadInComposer();
++        void navigateToMainApp(router).then(() => focusMessageBoxWhenShown());
+       },
+     },
+   );
+@@ -296,6 +322,32 @@ function registerThreadUndoCommands(
    };
  }
  
@@ -130,7 +172,7 @@ index a1431069..54b7e63a 100644
  /** Keyboard and menu commands that live as long as the app shell. */
  function registerAppShellCommands(router: AnyRouter, shellElement: Element): () => void {
    // The provider mirrors the visibility it renders onto its wrapper, so the
-@@ -308,22 +358,276 @@ function registerAppShellCommands(router: AnyRouter, shellElement: Element): ()
+@@ -308,22 +360,297 @@ function registerAppShellCommands(router: AnyRouter, shellElement: Element): ()
      registerNavigationHistoryCommands(router),
      registerWorkspaceFocusCommands(router),
      registerPullRequestsEscapeCommand(router),
@@ -152,15 +194,6 @@ index a1431069..54b7e63a 100644
 + */
 +let threadSelectionReturn: { readonly restoreCaret: () => void } | null = null;
 +
-+/** The open thread's message box, not the one of a side chat. */
-+function findMessageBox(): HTMLElement | undefined {
-+  return Array.from(
-+    document.querySelectorAll<HTMLElement>(
-+      '[data-workspace-area="composer"] [contenteditable="true"]',
-+    ),
-+  ).find((box) => box.closest("[data-side-chat-pane]") === null && box.checkVisibility());
-+}
-+
 +function focusMessageBox(restoreCaret: () => void = () => {}) {
 +  const box = findMessageBox();
 +  box?.focus({ preventScroll: true });
@@ -173,6 +206,36 @@ index a1431069..54b7e63a 100644
 +  window.requestAnimationFrame(() => {
 +    if (document.activeElement === box) restoreCaret();
 +  });
++}
++
++/** For a page that is still opening: its message box needs some frames before it takes focus. */
++function focusMessageBoxWhenShown() {
++  let framesLeft = 60;
++  const focusWhenShown = () => {
++    if (findMessageBox()) {
++      focusMessageBox();
++      return;
++    }
++    framesLeft -= 1;
++    if (framesLeft > 0) window.requestAnimationFrame(focusWhenShown);
++  };
++  focusWhenShown();
++}
++
++/** Command+J opens or closes the filter of the thread list. */
++function toggleThreadFilter(showSidebarFirst: () => void) {
++  if (document.querySelector('[data-sidebar-state="expanded"]') === null) showSidebarFirst();
++  let framesLeft = 60;
++  const openWhenShown = () => {
++    const trigger = document.querySelector<HTMLElement>("[data-thread-filter]");
++    if (trigger?.checkVisibility()) {
++      trigger.click();
++      return;
++    }
++    framesLeft -= 1;
++    if (framesLeft > 0) window.requestAnimationFrame(openWhenShown);
++  };
++  openWhenShown();
 +}
 +
 +/** Command+N opens the file picker of the open thread's message box, where the files are attached. */
@@ -411,7 +474,7 @@ index a1431069..54b7e63a 100644
    const mobileSidebarSheetMounted = useMobileSidebarSheetMounted();
    const isSidebarVisible = useSidebarVisibility();
    const environmentIdentificationMode = useEnvironmentIdentificationMode();
-@@ -336,6 +640,30 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
+@@ -336,6 +663,30 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
    useEffect(() => {
      // A hidden sidebar would still save the toggle, so the shortcut does nothing without one.
      if (!showSidebar) return;
@@ -442,7 +505,7 @@ index a1431069..54b7e63a 100644
      const onKeyDown = (event: KeyboardEvent) => {
        if (event.defaultPrevented) return;
        if (
-@@ -344,6 +672,153 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
+@@ -344,6 +695,167 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
        ) {
          return;
        }
@@ -485,6 +548,20 @@ index a1431069..54b7e63a 100644
 +        event.preventDefault();
 +        event.stopPropagation();
 +        if (!event.repeat) focusThreadSearch(openForSelection);
++        return;
++      }
++      if (
++        event.key.toLowerCase() === "j" &&
++        event.metaKey &&
++        !event.ctrlKey &&
++        !event.altKey &&
++        !event.shiftKey &&
++        !isCommandPaletteOpen() &&
++        document.querySelector("[data-app-modal]") === null
++      ) {
++        event.preventDefault();
++        event.stopPropagation();
++        if (!event.repeat) toggleThreadFilter(openForSelection);
 +        return;
 +      }
 +      if (
@@ -596,7 +673,7 @@ index a1431069..54b7e63a 100644
        if (
          isRichTextBoldShortcut(event, window.getSelection()) &&
          event.target instanceof HTMLElement &&
-@@ -367,18 +842,53 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
+@@ -367,18 +879,55 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
  
        event.preventDefault();
        event.stopPropagation();
@@ -631,6 +708,7 @@ index a1431069..54b7e63a 100644
 +    const unsubscribeRouter = router.subscribe("onResolved", ({ pathChanged }) => {
 +      if (pathChanged && !isSelectionHeld()) closeAfterSelection();
 +    });
++    window.addEventListener(THREAD_FILTER_CLOSED_EVENT, closeAfterSelection);
 +    window.addEventListener("focusin", keepHeldRowFocused);
 +    window.addEventListener("pointerdown", onPointerDown, true);
      window.addEventListener("keydown", onKeyDown, true);
@@ -640,6 +718,7 @@ index a1431069..54b7e63a 100644
      });
      return () => {
 +      unsubscribeRouter();
++      window.removeEventListener(THREAD_FILTER_CLOSED_EVENT, closeAfterSelection);
 +      window.removeEventListener("focusin", keepHeldRowFocused);
 +      window.removeEventListener("pointerdown", onPointerDown, true);
        window.removeEventListener("keydown", onKeyDown, true);
@@ -651,7 +730,7 @@ index a1431069..54b7e63a 100644
  
    // The control lives as long as the shell, so it carries the shell's commands. Created
    // once so re-renders never re-register them.
-@@ -396,7 +906,8 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
+@@ -396,7 +945,8 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
        )}
        data-sidebar-control=""
      >
@@ -661,7 +740,7 @@ index a1431069..54b7e63a 100644
          <SharedTooltipTrigger
            render={
              <SidebarTrigger
-@@ -485,7 +996,7 @@ export function AppSidebarLayout({
+@@ -485,7 +1035,7 @@ export function AppSidebarLayout({
        >
          {showSidebar ? (
            <>
@@ -671,14 +750,15 @@ index a1431069..54b7e63a 100644
                side="left"
                collapsible="offcanvas"
 diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
-index 00df0acc..57d1ebc5 100644
+index 00df0acc..265401f3 100644
 --- a/apps/web/src/components/Sidebar.tsx
 +++ b/apps/web/src/components/Sidebar.tsx
-@@ -144,7 +144,14 @@ import { useProjectPin } from "../hooks/useProjectGroupUpdate";
+@@ -144,8 +144,15 @@ import { useProjectPin } from "../hooks/useProjectGroupUpdate";
  import { useSidebarProjectGroups } from "../hooks/useSidebarProjectGroups";
  import { isCommandPaletteOpen, openCommandPalette } from "../commandPaletteBus";
  import { registerAdvanceToNextThread } from "../advanceToNextThread";
 -import { registerSettleAndAdvance, registerSnoozeAndAdvance } from "../settleAndAdvance";
+-import { resolveThreadActionProjectRef, startNewThreadFromContext } from "../lib/chatThreadActions";
 +import {
 +  registerCloseDraftAndAdvance,
 +  registerSettleAndAdvance,
@@ -687,10 +767,20 @@ index 00df0acc..57d1ebc5 100644
 +import { rememberClosedDraft } from "../lib/closedDrafts";
 +import { registerThreadSearchClear } from "../lib/threadSearch";
 +import { enterNextThreadInComposer } from "../lib/terminalFocus";
- import { resolveThreadActionProjectRef, startNewThreadFromContext } from "../lib/chatThreadActions";
++import { resolveThreadActionProjectRef } from "../lib/chatThreadActions";
  import { useClientSettings } from "../hooks/useSettings";
  import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
-@@ -1138,7 +1145,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+ import { useLocalStorage } from "../hooks/useLocalStorage";
+@@ -219,8 +226,6 @@ import {
+   resolveSidebarDropTarget,
+   resolveSidebarDropVerb,
+   resolveSidebarReorderableThreadKeys,
+-  shouldCreateNewThreadInCurrentProject,
+-  resolveScopedNewThreadProjectRef,
+   shouldNavigateAfterThreadPark,
+   sidebarListItemId,
+   sidebarThreadKeyAtY,
+@@ -1138,7 +1143,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
    const [optimisticDrop, setOptimisticDrop] = useState<SidebarOptimisticDrop | null>(null);
    const threadSearchInputRef = useRef<HTMLInputElement>(null);
    const clearSearchHistoryRef = useRef<HTMLButtonElement>(null);
@@ -699,7 +789,7 @@ index 00df0acc..57d1ebc5 100644
    const [threadSearchQuery, setThreadSearchQuery] = useState("");
    const recentSearches = useSearchQueryHistoryStore((state) => state.queries);
    const [searchHighlightKey, setSearchHighlightKey] = useState<string | null>(null);
-@@ -1231,7 +1238,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1231,7 +1236,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
      canClearMissingScope: allProjectSnapshotsReady && allProjectConfigsReady,
    });
    const isSearchingThreads = threadSearchQuery.trim().length > 0;
@@ -709,7 +799,7 @@ index 00df0acc..57d1ebc5 100644
    const showThreadList = !isSearchingThreads && !showRecentSearches;
    const allThreads = useQuietThreadShells(isSearchingThreads);
    const threads =
-@@ -1743,7 +1751,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1743,7 +1749,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
        threadSearchMatchKey({ environmentId: thread.environmentId, threadId: thread.id }),
      );
      const query = threadSearch.query;
@@ -720,7 +810,7 @@ index 00df0acc..57d1ebc5 100644
      if (match) openThreadFindOnQuery(scopedThreadKey(ref), findForMessageMatch(match, query));
    };
    const handleThreadSearchKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
-@@ -1960,6 +1970,38 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1960,6 +1968,38 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
    const attemptSettleStable = useStableCallback(attemptSettle);
    // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers this sidebar's settle handler in the module-level settleAndAdvance registry
    useEffect(() => registerSettleAndAdvance(attemptSettleStable), [attemptSettleStable]);
@@ -759,6 +849,69 @@ index 00df0acc..57d1ebc5 100644
    // Send-and-next stops at the end of the list (new thread) instead of wrapping to the top.
    const planNextThreadStable = useStableCallback(
      (threadRef: ScopedThreadRef) =>
+@@ -3685,50 +3725,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+       )
+     : null;
+ 
+-  const viewed = newThreadContext.activeThread ?? newThreadContext.activeDraftThread;
+-  const hasEnvironmentFilter = excludedEnvironmentIds.size > 0;
+-  const canReuseCurrentProject = shouldCreateNewThreadInCurrentProject(
+-    hasEnvironmentFilter,
+-    scopeGroups.length,
+-    projectGroups.length,
+-  );
+-  const handleNewThreadClick = (event?: ReactMouseEvent) => {
+-    const scopedProjectRef = resolveScopedNewThreadProjectRef({
+-      shiftKey: event?.shiftKey ?? false,
+-      scopedProjectGroups:
+-        hasEnvironmentFilter && scopeGroups.length === 1
+-          ? scopeGroups
+-          : boringSidebarEnabled
+-            ? []
+-            : scopedProjectGroups,
+-      viewed,
+-    });
+-    if (scopedProjectRef) {
+-      if (isMobile) setOpenMobile(false);
+-      void handleNewThread(scopedProjectRef);
+-      return;
+-    }
+-    if (event?.shiftKey || canReuseCurrentProject) {
+-      if (isMobile) setOpenMobile(false);
+-      // With no current or open project, such as when every project is archived, pick one.
+-      void startNewThreadFromContext({
+-        activeDraftThread: newThreadContext.activeDraftThread,
+-        activeThread: newThreadContext.activeThread ?? undefined,
+-        defaultProjectRef: newThreadContext.defaultProjectRef,
+-        handleNewThread,
+-      }).then((started) => {
+-        if (!started) openCommandPalette({ open: "new-thread-in" });
+-      });
+-      return;
+-    }
+-    if (isMobile) setOpenMobile(false);
+-    openCommandPalette({ open: "new-thread-in" });
+-  };
+-
+-  const newThreadShortcutLabel =
+-    shortcutLabelForCommand(keybindings, "chat.new") ??
+-    (canReuseCurrentProject ? shortcutLabelForCommand(keybindings, "chat.newLocal") : undefined);
+-  const newThreadInProjectShortcutLabel = shortcutLabelForCommand(keybindings, "chat.newLocal");
+   return (
+     <SidebarFolderDrop>
+       <SidebarChromeHeader isElectron={isElectron} />
+@@ -3779,11 +3775,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+                   onOpenAddProject={openAddProjectCommandPalette}
+                 />
+               }
+-              onNewThread={handleNewThreadClick}
+-              newThreadDisabled={projects.length === 0}
+-              newThreadShortcutLabel={newThreadShortcutLabel}
+-              newThreadInProjectShortcutLabel={newThreadInProjectShortcutLabel}
+-              showNewThreadInProjectHint={!canReuseCurrentProject}
+               searchInputRef={threadSearchInputRef}
+               searchQuery={threadSearchQuery}
+               onSearchQueryChange={changeThreadSearch}
 diff --git a/apps/web/src/components/ThreadHoverCard.tsx b/apps/web/src/components/ThreadHoverCard.tsx
 index 8a5c4a33..8e84a000 100644
 --- a/apps/web/src/components/ThreadHoverCard.tsx
@@ -1161,6 +1314,48 @@ index 1359eec4..ca6143bd 100644
                className="min-w-0 flex-1 truncate text-sm font-medium text-sidebar-foreground/90"
                dir={textDirection(group.displayName)}
              />
+diff --git a/apps/web/src/components/sidebar/SidebarProjectScopeMenu.tsx b/apps/web/src/components/sidebar/SidebarProjectScopeMenu.tsx
+index 6be50939..f47fb363 100644
+--- a/apps/web/src/components/sidebar/SidebarProjectScopeMenu.tsx
++++ b/apps/web/src/components/sidebar/SidebarProjectScopeMenu.tsx
+@@ -6,6 +6,8 @@ import type {
+   ResolvedKeybindingsConfig,
+ } from "@t3tools/contracts";
+ import { part, plural, T, useGT } from "gt-react";
++import { findMessageBox } from "../../lib/messageBox";
++import { THREAD_FILTER_CLOSED_EVENT } from "../../lib/threadSearch";
+ import { CheckIcon, FolderIcon, FolderPlusIcon, ListFilterIcon, SettingsIcon } from "lucide-react";
+ import {
+   type KeyboardEvent as ReactKeyboardEvent,
+@@ -242,7 +244,9 @@ export function SidebarProjectScopeMenu({
+         dispatchMenu({ type: "open-changed", open });
+       }}
+       onOpenChangeComplete={(open) => {
+-        if (!open) setPopupMounted(false);
++        if (open) return;
++        setPopupMounted(false);
++        window.dispatchEvent(new Event(THREAD_FILTER_CLOSED_EVENT));
+       }}
+       onItemHighlighted={(key, eventDetails) => {
+         combobox.onItemHighlighted(menuState.open, key, eventDetails);
+@@ -271,6 +275,7 @@ export function SidebarProjectScopeMenu({
+       <ComboboxTrigger
+         render={
+           <SidebarHeaderIconButton
++            data-thread-filter=""
+             label={
+               filtered
+                 ? gt`${{ projects: projectLabel }} · ${{ environments: environmentLabel }}`
+@@ -324,7 +329,8 @@ export function SidebarProjectScopeMenu({
+         align="start"
+         collisionAvoidance={{ side: "flip", align: "shift" }}
+         className="w-[min(18rem,var(--available-width))] overflow-hidden"
+-        finalFocus={(closeType) => closeType === "keyboard"}
++        // t3-extras: back to writing, wherever the menu was opened from.
++        finalFocus={(closeType) => findMessageBox() ?? closeType === "keyboard"}
+         render={<TooltipScrollDismissArea holdPositionOnExit />}
+       >
+         <ComboboxSearchInput
 diff --git a/apps/web/src/components/sidebar/SidebarThreadGroup.tsx b/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
 index 3eedd6dc..ba680deb 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
@@ -1174,10 +1369,51 @@ index 3eedd6dc..ba680deb 100644
                dir={textDirection(group.name)}
              />
 diff --git a/apps/web/src/components/sidebar/SidebarThreadHeader.tsx b/apps/web/src/components/sidebar/SidebarThreadHeader.tsx
-index 675cef46..1bc5bc92 100644
+index 675cef46..8dc66542 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadHeader.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadHeader.tsx
-@@ -62,7 +62,7 @@ export function SidebarThreadHeader({
+@@ -1,9 +1,8 @@
+ import { useGT } from "gt-react";
+-import { SearchIcon, SquarePenIcon, XIcon } from "lucide-react";
++import { SearchIcon, XIcon } from "lucide-react";
+ import {
+   type ComponentProps,
+   type KeyboardEvent as ReactKeyboardEvent,
+-  type MouseEvent as ReactMouseEvent,
+   type ReactNode,
+   type RefObject,
+ } from "react";
+@@ -17,11 +16,6 @@ import { textDirection } from "~/textDirection";
+ export interface SidebarThreadHeaderProps {
+   hasProjects: boolean;
+   projectScope: ReactNode;
+-  onNewThread: (event: ReactMouseEvent) => void;
+-  newThreadDisabled: boolean;
+-  newThreadShortcutLabel: string | null | undefined;
+-  newThreadInProjectShortcutLabel: string | null | undefined;
+-  showNewThreadInProjectHint: boolean;
+   searchInputRef: RefObject<HTMLInputElement | null>;
+   searchQuery: string;
+   onSearchQueryChange: (value: string) => void;
+@@ -36,11 +30,6 @@ export interface SidebarThreadHeaderProps {
+ export function SidebarThreadHeader({
+   hasProjects,
+   projectScope,
+-  onNewThread,
+-  newThreadDisabled,
+-  newThreadShortcutLabel,
+-  newThreadInProjectShortcutLabel,
+-  showNewThreadInProjectHint,
+   searchInputRef,
+   searchQuery,
+   onSearchQueryChange,
+@@ -56,13 +45,10 @@ export function SidebarThreadHeader({
+   // Shrinking results can remove the active option; never leave aria-activedescendant pointing at it.
+   const activeResultExists =
+     activeSearchResultIndex >= 0 && activeSearchResultIndex < searchResultCount;
+-  const newThreadLabel = newThreadShortcutLabel
+-    ? gt`New thread (${{ shortcut: newThreadShortcutLabel }})`
+-    : gt`New thread`;
  
    return (
      <div className="isolate flex items-center gap-1">
@@ -1186,6 +1422,38 @@ index 675cef46..1bc5bc92 100644
          <SearchIcon className="size-4 shrink-0 text-(--sidebar-icon-color)" />
          <SidebarInput
            ref={searchInputRef}
+@@ -102,30 +88,7 @@ export function SidebarThreadHeader({
+           </Button>
+         ) : null}
+       </div>
+-      <div className="flex shrink-0 items-center">
+-        {hasProjects ? projectScope : null}
+-        <SidebarHeaderIconButton
+-          label={gt`New thread`}
+-          tooltip={
+-            showNewThreadInProjectHint ? (
+-              <span className="flex flex-col gap-0.5">
+-                <span>{newThreadLabel}</span>
+-                <span className="text-muted-foreground">
+-                  {newThreadInProjectShortcutLabel
+-                    ? gt`New thread in current project: Shift+click (${{ shortcut: newThreadInProjectShortcutLabel }})`
+-                    : gt`New thread in current project: Shift+click`}
+-                </span>
+-              </span>
+-            ) : (
+-              newThreadLabel
+-            )
+-          }
+-          disabled={newThreadDisabled}
+-          onClick={onNewThread}
+-        >
+-          <SquarePenIcon />
+-        </SidebarHeaderIconButton>
+-      </div>
++      <div className="flex shrink-0 items-center">{hasProjects ? projectScope : null}</div>
+     </div>
+   );
+ }
 diff --git a/apps/web/src/components/sidebar/SidebarThreadRow.tsx b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
 index ed3a4eb7..11906c44 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadRow.tsx
@@ -1242,7 +1510,7 @@ index ed3a4eb7..11906c44 100644
                  "forced-colors:outline-solid forced-colors:outline-2 forced-colors:-outline-offset-2",
                isFileDragOver && "ring-1 ring-inset ring-primary/70",
 diff --git a/apps/web/src/components/sidebar/mainAppLocation.ts b/apps/web/src/components/sidebar/mainAppLocation.ts
-index c66671fc..0f829414 100644
+index c66671fc..fa4d4b57 100644
 --- a/apps/web/src/components/sidebar/mainAppLocation.ts
 +++ b/apps/web/src/components/sidebar/mainAppLocation.ts
 @@ -4,6 +4,9 @@ import { GUEST_PAGE_PATH } from "../../guestPage";
@@ -1255,6 +1523,17 @@ index c66671fc..0f829414 100644
  /** Settings and Usage open as modals over the last main-app view. */
  export function isAppModalPage(pathname: string) {
    return (
+@@ -145,6 +148,10 @@ export function getAppModalReturnThreadTarget() {
+   return appModalReturnLocations.at(-1)?.threadTarget ?? null;
+ }
+ 
++export function navigateToMainApp(router: AnyRouter) {
++  return router.navigate({ href: mainAppHref ?? "/" });
++}
++
+ export function useNavigateToMainApp() {
+   const navigate = useNavigate();
+   return () => navigate({ href: mainAppHref ?? "/" });
 diff --git a/apps/web/src/components/threadActionMenu.logic.ts b/apps/web/src/components/threadActionMenu.logic.ts
 index 67aee61e..5061bdde 100644
 --- a/apps/web/src/components/threadActionMenu.logic.ts
@@ -1763,6 +2042,20 @@ index 00000000..be97f458
 +  picture.style.transform = "none";
 +  picture.style.opacity = "1";
 +}
+diff --git a/apps/web/src/lib/messageBox.ts b/apps/web/src/lib/messageBox.ts
+new file mode 100644
+index 00000000..9a209dba
+--- /dev/null
++++ b/apps/web/src/lib/messageBox.ts
+@@ -0,0 +1,8 @@
++/** The open thread's message box, not the one of a side chat. */
++export function findMessageBox(): HTMLElement | undefined {
++  return Array.from(
++    document.querySelectorAll<HTMLElement>(
++      '[data-workspace-area="composer"] [contenteditable="true"]',
++    ),
++  ).find((box) => box.closest("[data-side-chat-pane]") === null && box.checkVisibility());
++}
 diff --git a/apps/web/src/lib/settledHistory.test.ts b/apps/web/src/lib/settledHistory.test.ts
 new file mode 100644
 index 00000000..c4190024
@@ -1916,12 +2209,15 @@ index 20973b61..9c8640b8 100644
      (lastEnteredThreadByRoot.get(content.root) === threadKey &&
 diff --git a/apps/web/src/lib/threadSearch.ts b/apps/web/src/lib/threadSearch.ts
 new file mode 100644
-index 00000000..7dad7597
+index 00000000..f458a7f4
 --- /dev/null
 +++ b/apps/web/src/lib/threadSearch.ts
-@@ -0,0 +1,15 @@
+@@ -0,0 +1,18 @@
 +/** t3-extras: lets the keyboard handlers of the app shell empty the thread search. */
 +export const THREAD_SEARCH_SELECTOR = '[data-workspace-area="sidebar"] input[type="search"]';
++
++/** Sent once the filter menu of the list has closed. */
++export const THREAD_FILTER_CLOSED_EVENT = "t3-extras:thread-filter-closed";
 +
 +let clearSearch: (() => void) | null = null;
 +
