@@ -35,12 +35,17 @@ Then in T3 Code choose **View → Use Custom Frontend…**, paste the full path 
 
 After T3 Code updates, run `git pull && ./build.sh` again.
 
+## The shortcuts and settings
+
+`settings/` has the shortcuts, the settings and the theme this interface is used with. Several shortcuts in the table need them. To use them, close T3 Code, keep a copy of your own `~/.t3/userdata`, copy the files of `settings/` over it and open T3 Code again. They replace yours.
+
 ## What is inside
 
 | File | What it is |
 |---|---|
 | `patches/1-canvas.patch` | The canvas, adapted to the reviewed T3 Code version (web only) |
 | `patches/2-atajos.patch` | The shortcuts |
+| `settings/` | The shortcuts, settings and theme it is used with |
 | `build.sh` | Downloads the T3 Code source for your version, applies the patches and builds |
 | `upstream.json` | The exact versions the patches were reviewed against |
 | `watch.sh` | Reports when the authors publish something newer |
