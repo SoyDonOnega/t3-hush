@@ -2789,7 +2789,7 @@ index e99eb528..00000000
 -  );
 -}
 diff --git a/apps/web/src/components/settings/SettingsSidebarNav.tsx b/apps/web/src/components/settings/SettingsSidebarNav.tsx
-index 32158cb5..1d9be17c 100644
+index 32158cb5..0652716e 100644
 --- a/apps/web/src/components/settings/SettingsSidebarNav.tsx
 +++ b/apps/web/src/components/settings/SettingsSidebarNav.tsx
 @@ -1,4 +1,5 @@
@@ -2829,7 +2829,19 @@ index 32158cb5..1d9be17c 100644
    SidebarGroup,
    SidebarMenu,
    SidebarMenuButton,
-@@ -87,17 +86,32 @@ const SnapShotIcon = createLucideIcon("snap-shot", [
+@@ -72,7 +71,10 @@ import {
+   useHasMcpGatewayEnvironment,
+   useHasSecretProvidersEnvironment,
+ } from "./useAvailableSettingsSearchItems";
+-import { handleSettingsSectionKeyDown } from "./settingsSectionNavigation";
++import {
++  focusFirstSettingsSection,
++  handleSettingsSectionKeyDown,
++} from "./settingsSectionNavigation";
+ import { workspaceAreaProps } from "../../lib/workspaceFocus";
+ 
+ const SnapShotIcon = createLucideIcon("snap-shot", [
+@@ -87,17 +89,32 @@ const SnapShotIcon = createLucideIcon("snap-shot", [
    ["circle", { cx: "12", cy: "12", r: "1.5", key: "lens" }],
  ]);
  
@@ -2870,7 +2882,19 @@ index 32158cb5..1d9be17c 100644
  const SETTINGS_SECTION_ICONS: Readonly<
    Record<SettingsPath, ComponentType<{ className?: string }>>
  > = {
-@@ -369,23 +383,6 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
+@@ -261,6 +278,11 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
+       clearSearch();
+       return;
+     }
++    // t3-extras: with nothing typed, Down goes on into the list of sections.
++    if (!isSearching && event.key === "ArrowDown") {
++      if (focusFirstSettingsSection(event.currentTarget)) event.preventDefault();
++      return;
++    }
+     if (results.length === 0) return;
+     if (event.key === "ArrowDown") {
+       event.preventDefault();
+@@ -369,23 +391,6 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                  }
                  className="min-w-0 flex-1"
                />
@@ -2894,7 +2918,7 @@ index 32158cb5..1d9be17c 100644
              </div>
              {isSearching && results.length === 0 ? (
                <p
-@@ -531,26 +528,31 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
+@@ -531,26 +536,31 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                              const Icon = SETTINGS_SECTION_ICONS[to];
                              const isActive = activePath === to || activePath.startsWith(`${to}/`);
                              return (
@@ -2945,7 +2969,7 @@ index 32158cb5..1d9be17c 100644
                              );
                            })}
                          </SidebarMenu>
-@@ -563,14 +565,6 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
+@@ -563,14 +573,6 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
            </div>
          </SidebarGroup>
        </SidebarContent>
@@ -2960,6 +2984,41 @@ index 32158cb5..1d9be17c 100644
      </nav>
    );
  }
+diff --git a/apps/web/src/components/settings/settingsSectionNavigation.ts b/apps/web/src/components/settings/settingsSectionNavigation.ts
+index 1095b5f5..bdbd06b8 100644
+--- a/apps/web/src/components/settings/settingsSectionNavigation.ts
++++ b/apps/web/src/components/settings/settingsSectionNavigation.ts
+@@ -15,6 +15,17 @@ export function handleSettingsSectionKeyDown(event: KeyboardEvent<HTMLElement>)
+     return;
+   const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(SECTION));
+   const index = items.indexOf(event.target);
++  // t3-extras: Up from the first section goes back to the search.
++  if (event.key === "ArrowUp" && index === 0) {
++    const search = event.currentTarget
++      .closest("nav")
++      ?.querySelector<HTMLInputElement>('input[role="combobox"]');
++    if (search?.checkVisibility()) {
++      event.preventDefault();
++      search.focus();
++      return;
++    }
++  }
+   const next =
+     event.key === "ArrowDown"
+       ? Math.min(index + 1, items.length - 1)
+@@ -31,3 +42,12 @@ export function handleSettingsSectionKeyDown(event: KeyboardEvent<HTMLElement>)
+   target.scrollIntoView({ block: "nearest" });
+   target.focus({ preventScroll: true });
+ }
++
++/** t3-extras: moves from the search box to the first section under it. */
++export function focusFirstSettingsSection(search: HTMLElement): boolean {
++  const first = search.closest("nav")?.querySelector<HTMLElement>(SECTION);
++  if (!first) return false;
++  first.scrollIntoView({ block: "nearest" });
++  first.focus({ preventScroll: true });
++  return true;
++}
 diff --git a/apps/web/src/components/sidebar/SidebarChrome.tsx b/apps/web/src/components/sidebar/SidebarChrome.tsx
 index 28c7d064..672229ed 100644
 --- a/apps/web/src/components/sidebar/SidebarChrome.tsx
