@@ -41,7 +41,7 @@ index dac9676c..149b8160 100644
        disablePointerDismissal
        onOpenChange={(nextOpen, eventDetails) => {
 diff --git a/apps/web/src/components/AppSidebarLayout.tsx b/apps/web/src/components/AppSidebarLayout.tsx
-index a1431069..7a4a0283 100644
+index a1431069..96849eab 100644
 --- a/apps/web/src/components/AppSidebarLayout.tsx
 +++ b/apps/web/src/components/AppSidebarLayout.tsx
 @@ -10,7 +10,11 @@ import {
@@ -102,7 +102,7 @@ index a1431069..7a4a0283 100644
          if (command !== "thread.undo") {
            if (!MODIFIER_KEYS.has(event.key)) releaseThreadUndoShortcut();
            return false;
-@@ -318,6 +344,85 @@ function registerAppShellCommands(router: AnyRouter, shellElement: Element): ()
+@@ -318,6 +344,97 @@ function registerAppShellCommands(router: AnyRouter, shellElement: Element): ()
    };
  }
  
@@ -129,6 +129,18 @@ index a1431069..7a4a0283 100644
 +      // The text changed meanwhile; the caret stays where focusing left it.
 +    }
 +  };
++}
++
++// Right after Tab cancels, Tab alone selects again, so the key works as a full cycle. Any other key
++// or a click gives Tab back its usual job.
++let tabSelectsAgain = false;
++
++// Outside the component: the React compiler inlines reads of a variable that changes in between.
++function readTabSelectsAgain() {
++  return tabSelectsAgain;
++}
++function setTabSelectsAgain(next: boolean) {
++  tabSelectsAgain = next;
 +}
 +
 +function cancelThreadSelection(): boolean {
@@ -188,13 +200,26 @@ index a1431069..7a4a0283 100644
  function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
    const gt = useGT();
    const router = useRouter();
-@@ -344,6 +449,33 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
+@@ -336,7 +453,12 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
+   useEffect(() => {
+     // A hidden sidebar would still save the toggle, so the shortcut does nothing without one.
+     if (!showSidebar) return;
++    const onPointerDown = () => {
++      setTabSelectsAgain(false);
++    };
+     const onKeyDown = (event: KeyboardEvent) => {
++      const selectsAgain = readTabSelectsAgain();
++      if (!MODIFIER_KEYS.has(event.key)) setTabSelectsAgain(false);
+       if (event.defaultPrevented) return;
+       if (
+         event.target instanceof HTMLElement &&
+@@ -344,6 +466,36 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
        ) {
          return;
        }
 +      if (
 +        event.code === "Tab" &&
-+        event.altKey &&
++        (event.altKey || selectsAgain) &&
 +        !event.ctrlKey &&
 +        !event.metaKey &&
 +        !event.shiftKey &&
@@ -205,7 +230,9 @@ index a1431069..7a4a0283 100644
 +      ) {
 +        event.preventDefault();
 +        event.stopPropagation();
-+        if (!event.repeat && !cancelThreadSelection()) focusSidebarThread(toggleSidebar);
++        if (event.repeat) setTabSelectsAgain(selectsAgain);
++        else if (cancelThreadSelection()) setTabSelectsAgain(true);
++        else focusSidebarThread(toggleSidebar);
 +        return;
 +      }
 +      if (
@@ -215,6 +242,7 @@ index a1431069..7a4a0283 100644
 +        !event.isComposing &&
 +        cancelThreadSelection()
 +      ) {
++        setTabSelectsAgain(event.key === "Tab");
 +        event.preventDefault();
 +        event.stopPropagation();
 +        return;
@@ -222,6 +250,20 @@ index a1431069..7a4a0283 100644
        if (
          isRichTextBoldShortcut(event, window.getSelection()) &&
          event.target instanceof HTMLElement &&
+@@ -370,11 +522,13 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
+       toggleSidebar();
+     };
+ 
++    window.addEventListener("pointerdown", onPointerDown, true);
+     window.addEventListener("keydown", onKeyDown, true);
+     const unsubscribe = window.desktopBridge?.onMenuAction((action) => {
+       if (action === "sidebar.toggle") toggleSidebar();
+     });
+     return () => {
++      window.removeEventListener("pointerdown", onPointerDown, true);
+       window.removeEventListener("keydown", onKeyDown, true);
+       unsubscribe?.();
+     };
 diff --git a/apps/web/src/components/ThreadHoverCard.tsx b/apps/web/src/components/ThreadHoverCard.tsx
 index 8a5c4a33..8e84a000 100644
 --- a/apps/web/src/components/ThreadHoverCard.tsx
@@ -331,8 +373,47 @@ index 0a00a545..3a0dfba1 100644
              className="mt-0.5 truncate text-start text-sm font-medium text-foreground/90"
              dir={markdownProseDirection(preview)}
            >
+diff --git a/apps/web/src/components/sidebar/SidebarListMarkers.tsx b/apps/web/src/components/sidebar/SidebarListMarkers.tsx
+index 7edcf34f..dc40411b 100644
+--- a/apps/web/src/components/sidebar/SidebarListMarkers.tsx
++++ b/apps/web/src/components/sidebar/SidebarListMarkers.tsx
+@@ -140,7 +140,9 @@ export function SidebarSectionHeader(props: {
+         data-testid={`sidebar-${shelf}-shelf-toggle`}
+         accessory={<span className="font-normal tabular-nums">{props.count}</span>}
+       >
+-        {props.label}
++        <span data-row-title="" className="inline-block">
++          {props.label}
++        </span>
+       </CollapsibleSectionHeader>
+     </SortableSidebarMarker>
+   );
+diff --git a/apps/web/src/components/sidebar/SidebarProjectFolderHeader.tsx b/apps/web/src/components/sidebar/SidebarProjectFolderHeader.tsx
+index 1359eec4..ca6143bd 100644
+--- a/apps/web/src/components/sidebar/SidebarProjectFolderHeader.tsx
++++ b/apps/web/src/components/sidebar/SidebarProjectFolderHeader.tsx
+@@ -153,6 +153,7 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
+                   setCutOffName(name.scrollWidth > name.clientWidth ? group.displayName : null),
+                 );
+               }}
++              data-row-title=""
+               className="min-w-0 flex-1 truncate text-sm font-medium text-sidebar-foreground/90"
+               dir={textDirection(group.displayName)}
+             />
+diff --git a/apps/web/src/components/sidebar/SidebarThreadGroup.tsx b/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
+index 3eedd6dc..ba680deb 100644
+--- a/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
++++ b/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
+@@ -410,6 +410,7 @@ export function SidebarThreadGroup(props: {
+                   setCutOffName(name.scrollWidth > name.clientWidth ? group.name : null),
+                 );
+               }}
++              data-row-title=""
+               className="min-w-0 flex-1 truncate"
+               dir={textDirection(group.name)}
+             />
 diff --git a/apps/web/src/components/sidebar/SidebarThreadRow.tsx b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
-index ed3a4eb7..8d07af56 100644
+index ed3a4eb7..4d99e17e 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadRow.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
 @@ -172,6 +172,7 @@ import { ActivityShimmerOverlay } from "../chat/TimelineRowParts";
@@ -360,6 +441,17 @@ index ed3a4eb7..8d07af56 100644
        className={cn(
          "min-w-0 text-start text-sm transition-opacity motion-reduce:transition-none",
          sidebarRowItemFlexClassName({ id: "title", form: null, key: "title" }, titleStretches),
+@@ -1967,8 +1971,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+                 multiline
+                   ? "flex flex-col justify-center px-2.5 py-1.5"
+                   : "flex h-9 items-center gap-2.5 px-2.5",
+-                // Lines titles up with the folder name, past its chevron and icon.
+-                outline ? "ps-3" : inFolder && "ps-9",
++                // t3-extras: close to the side bar, instead of lined up with the folder name.
++                outline ? "ps-3" : inFolder && "ps-3.5",
+               )}
+               onClick={handleClick}
+               onPointerEnter={intentPrefetch.onPointerEnter}
 diff --git a/apps/web/src/components/sidebar/mainAppLocation.ts b/apps/web/src/components/sidebar/mainAppLocation.ts
 index c66671fc..0f829414 100644
 --- a/apps/web/src/components/sidebar/mainAppLocation.ts
@@ -418,10 +510,10 @@ index d2a11d3d..07645b39 100644
              button.style.color = isHighlighted
                ? isLeafDestructive
 diff --git a/apps/web/src/index.css b/apps/web/src/index.css
-index ae43e5fc..b6ed1c82 100644
+index ae43e5fc..642c958a 100644
 --- a/apps/web/src/index.css
 +++ b/apps/web/src/index.css
-@@ -2916,3 +2916,110 @@ code {
+@@ -2916,3 +2916,111 @@ code {
  .messages-timeline-scroll:focus-visible {
    outline: none;
  }
@@ -453,6 +545,7 @@ index ae43e5fc..b6ed1c82 100644
 +[data-sidebar-row]:has([data-row-title]) {
 +  --row-mark-ease: 260ms cubic-bezier(0.3, 0.8, 0.3, 1);
 +  anchor-scope: --row-title;
++  position: relative;
 +  &::before,
 +  &::after {
 +    content: "";
@@ -467,10 +560,10 @@ index ae43e5fc..b6ed1c82 100644
 +    pointer-events: none;
 +    transition:
 +      top var(--row-mark-ease),
++      left var(--row-mark-ease),
 +      bottom var(--row-mark-ease),
 +      height var(--row-mark-ease),
 +      width var(--row-mark-ease),
-+      translate var(--row-mark-ease),
 +      rotate var(--row-mark-ease),
 +      opacity 160ms;
 +  }
@@ -516,7 +609,7 @@ index ae43e5fc..b6ed1c82 100644
 +    width: 2px;
 +    height: 8px;
 +    opacity: 1;
-+    translate: 17px 0;
++    left: calc(anchor(--row-title left, 0.625rem) + 7px);
 +  }
 +  &::before {
 +    bottom: calc(anchor(--row-title center, 50%) - 1px);
