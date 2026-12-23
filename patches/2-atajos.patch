@@ -187,8 +187,22 @@ index c66671fc..0f829414 100644
  /** Settings and Usage open as modals over the last main-app view. */
  export function isAppModalPage(pathname: string) {
    return (
+diff --git a/apps/web/src/components/ui/command.tsx b/apps/web/src/components/ui/command.tsx
+index 614ebcd1..45dfa6bd 100644
+--- a/apps/web/src/components/ui/command.tsx
++++ b/apps/web/src/components/ui/command.tsx
+@@ -283,7 +283,8 @@ function CommandItem({
+           "forced-colors:bg-[Highlight]! forced-colors:text-[HighlightText]! forced-colors:forced-color-adjust-none forced-colors:[&_*]:text-[HighlightText]! forced-colors:[&_[data-slot=kbd]]:bg-transparent!",
+         active !== undefined &&
+           "cursor-pointer hover:bg-transparent hover:text-inherit data-highlighted:bg-transparent data-highlighted:text-inherit data-selected:bg-transparent data-selected:text-inherit [&[data-highlighted][data-selected]]:bg-transparent [&[data-highlighted][data-selected]]:text-inherit",
+-        active && "bg-accent! text-accent-foreground! dark:not-forced-colors:bg-foreground/8!",
++        active &&
++          "bg-accent! text-accent-foreground! dark:not-forced-colors:bg-(--menu-highlight)!",
+         className,
+       )}
+       data-active={active || undefined}
 diff --git a/apps/web/src/contextMenuFallback.ts b/apps/web/src/contextMenuFallback.ts
-index d2a11d3d..74ae4f41 100644
+index d2a11d3d..07645b39 100644
 --- a/apps/web/src/contextMenuFallback.ts
 +++ b/apps/web/src/contextMenuFallback.ts
 @@ -345,11 +345,13 @@ export function showContextMenuFallback<T extends string>(
@@ -207,18 +221,41 @@ index d2a11d3d..74ae4f41 100644
          event.metaKey
        )
          return;
-@@ -597,7 +599,10 @@ export function showContextMenuFallback<T extends string>(
+@@ -597,7 +599,7 @@ export function showContextMenuFallback<T extends string>(
              button.style.background = isHighlighted
                ? isLeafDestructive
                  ? "color-mix(in srgb, var(--destructive) 10%, transparent)"
 -                : "var(--accent)"
-+                : source === "keyboard"
-+                  ? // t3-extras: the accent is nearly invisible on a pure black theme.
-+                    "color-mix(in srgb, var(--foreground) 20%, transparent)"
-+                  : "var(--accent)"
++                : "var(--menu-highlight)"
                : "transparent";
              button.style.color = isHighlighted
                ? isLeafDestructive
+diff --git a/apps/web/src/index.css b/apps/web/src/index.css
+index ae43e5fc..4fe8b594 100644
+--- a/apps/web/src/index.css
++++ b/apps/web/src/index.css
+@@ -2916,3 +2916,21 @@ code {
+ .messages-timeline-scroll:focus-visible {
+   outline: none;
+ }
++
++/* t3-extras: the accent is nearly invisible as a menu highlight on a pure black theme. */
++:root {
++  --menu-highlight: var(--accent);
++}
++.dark {
++  --menu-highlight: color-mix(in srgb, var(--foreground) 20%, transparent);
++  --contrast-command-highlight: var(--menu-highlight);
++}
++.dark
++  :is(
++    [role="menuitem"],
++    [role="menuitemcheckbox"],
++    [role="menuitemradio"],
++    [role="option"]
++  )[data-highlighted]:not([data-slot="command-item"]) {
++  background-color: var(--menu-highlight);
++}
 diff --git a/apps/web/src/shortcuts/commandPaletteCommands.ts b/apps/web/src/shortcuts/commandPaletteCommands.ts
 index b0ea1c46..ff38948d 100644
 --- a/apps/web/src/shortcuts/commandPaletteCommands.ts
