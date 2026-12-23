@@ -69,7 +69,7 @@ index dac9676c..4318c399 100644
              {/* The emptied strip still moves the window, as the titlebar it replaces does. */}
              <div
 diff --git a/apps/web/src/components/AppSidebarLayout.tsx b/apps/web/src/components/AppSidebarLayout.tsx
-index a1431069..efdb8b7f 100644
+index a1431069..8be1f1f2 100644
 --- a/apps/web/src/components/AppSidebarLayout.tsx
 +++ b/apps/web/src/components/AppSidebarLayout.tsx
 @@ -1,8 +1,14 @@
@@ -152,7 +152,7 @@ index a1431069..efdb8b7f 100644
  import {
    clampThreadSidebarWidth,
    resolveInitialThreadSidebarWidth,
-@@ -59,15 +86,12 @@ import {
+@@ -59,15 +86,13 @@ import {
    Sidebar,
    SidebarProvider,
    SidebarRail,
@@ -161,6 +161,7 @@ index a1431069..efdb8b7f 100644
    useSidebar,
 -  useSidebarVisibility,
  } from "./ui/sidebar";
++import { markShortcutFocus } from "../lib/keptFocus";
  import { appAtomRegistry } from "../rpc/atomRegistry";
  import { registerCommands, registerMenuAction } from "../shortcuts/dispatcher";
  import { resolveThreadRouteRef } from "../threadRoutes";
@@ -168,7 +169,7 @@ index a1431069..efdb8b7f 100644
  
  const MACOS_TRAFFIC_LIGHTS_LEFT_INSET = "var(--desktop-window-controls-inset, 90px)";
  
-@@ -203,7 +227,7 @@ function registerWorkspaceFocusCommands(router: AnyRouter): () => void {
+@@ -203,7 +228,7 @@ function registerWorkspaceFocusCommands(router: AnyRouter): () => void {
    };
  }
  
@@ -177,7 +178,7 @@ index a1431069..efdb8b7f 100644
  // a drag) claimed it, so it observes after every other scope.
  function registerPullRequestsEscapeCommand(router: AnyRouter): () => void {
    return registerCommands(
-@@ -211,15 +235,12 @@ function registerPullRequestsEscapeCommand(router: AnyRouter): () => void {
+@@ -211,15 +236,12 @@ function registerPullRequestsEscapeCommand(router: AnyRouter): () => void {
      {
        observe: (event, consumed) => {
          if (consumed || event.repeat || event.isComposing || event.key !== "Escape") return;
@@ -196,7 +197,7 @@ index a1431069..efdb8b7f 100644
        },
      },
    );
-@@ -296,6 +317,32 @@ function registerThreadUndoCommands(
+@@ -296,6 +318,32 @@ function registerThreadUndoCommands(
    };
  }
  
@@ -229,7 +230,7 @@ index a1431069..efdb8b7f 100644
  /** Keyboard and menu commands that live as long as the app shell. */
  function registerAppShellCommands(router: AnyRouter, shellElement: Element): () => void {
    // The provider mirrors the visibility it renders onto its wrapper, so the
-@@ -308,34 +355,326 @@ function registerAppShellCommands(router: AnyRouter, shellElement: Element): ()
+@@ -308,34 +356,324 @@ function registerAppShellCommands(router: AnyRouter, shellElement: Element): ()
      registerNavigationHistoryCommands(router),
      registerWorkspaceFocusCommands(router),
      registerPullRequestsEscapeCommand(router),
@@ -361,8 +362,7 @@ index a1431069..efdb8b7f 100644
 +
 +function focusRow(row: HTMLElement) {
 +  row.scrollIntoView({ block: "nearest" });
-+  row.setAttribute("data-shortcut-focus", "");
-+  row.addEventListener("blur", () => row.removeAttribute("data-shortcut-focus"), { once: true });
++  markShortcutFocus(row);
 +  row.focus({ preventScroll: true });
 +}
 +
@@ -484,8 +484,7 @@ index a1431069..efdb8b7f 100644
 +    row?.scrollIntoView({ block: "nearest" });
 +    row?.focus({ preventScroll: true });
 +    // Browsers skip :focus-visible for a focus that a modifier shortcut moves after a click.
-+    row?.setAttribute("data-shortcut-focus", "");
-+    row?.addEventListener("blur", () => row.removeAttribute("data-shortcut-focus"), { once: true });
++    if (row) markShortcutFocus(row);
 +    if (row !== undefined && document.activeElement === row) return;
 +    framesLeft -= 1;
 +    if (framesLeft > 0) window.requestAnimationFrame(focusWhenShown);
@@ -567,7 +566,7 @@ index a1431069..efdb8b7f 100644
      const onKeyDown = (event: KeyboardEvent) => {
        if (event.defaultPrevented) return;
        if (
-@@ -344,6 +683,167 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
+@@ -344,6 +682,167 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
        ) {
          return;
        }
@@ -735,7 +734,7 @@ index a1431069..efdb8b7f 100644
        if (
          isRichTextBoldShortcut(event, window.getSelection()) &&
          event.target instanceof HTMLElement &&
-@@ -367,18 +867,55 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
+@@ -367,18 +866,55 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
  
        event.preventDefault();
        event.stopPropagation();
@@ -792,7 +791,7 @@ index a1431069..efdb8b7f 100644
  
    // The control lives as long as the shell, so it carries the shell's commands. Created
    // once so re-renders never re-register them.
-@@ -395,28 +932,7 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
+@@ -395,28 +931,7 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
          mobileSidebarSheetMounted && "hidden",
        )}
        data-sidebar-control=""
@@ -822,7 +821,7 @@ index a1431069..efdb8b7f 100644
    );
  }
  
-@@ -485,7 +1001,7 @@ export function AppSidebarLayout({
+@@ -485,7 +1000,7 @@ export function AppSidebarLayout({
        >
          {showSidebar ? (
            <>
@@ -831,6 +830,19 @@ index a1431069..efdb8b7f 100644
              <Sidebar
                side="left"
                collapsible="offcanvas"
+diff --git a/apps/web/src/components/ChatView.logic.ts b/apps/web/src/components/ChatView.logic.ts
+index 0ba1c7b0..bc8f2127 100644
+--- a/apps/web/src/components/ChatView.logic.ts
++++ b/apps/web/src/components/ChatView.logic.ts
+@@ -1249,7 +1249,7 @@ export function shouldRefocusComposerOnWindowFocus(
+   }
+   return (
+     activeElement.closest(
+-      '[data-workspace-keyboard-focus], [data-sidebar-row]:focus-visible, [role="dialog"], [role="alertdialog"], [role="application"], [role="menu"], [role="listbox"], [data-slot$="-popup"], [data-terminal-owner], [aria-keyshortcuts]',
++      '[data-workspace-keyboard-focus], [data-kept-focus], [data-shortcut-focus], [data-sidebar-row]:focus-visible, [role="dialog"], [role="alertdialog"], [role="application"], [role="menu"], [role="listbox"], [data-slot$="-popup"], [data-terminal-owner], [aria-keyshortcuts]',
+     ) === null
+   );
+ }
 diff --git a/apps/web/src/components/ChatView.tsx b/apps/web/src/components/ChatView.tsx
 index 5985f205..aa2f574a 100644
 --- a/apps/web/src/components/ChatView.tsx
@@ -1280,10 +1292,18 @@ index a30422e3..48c9bdd1 100644
                          <SurfaceMenuItem
                            key={action.label}
 diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
-index 00df0acc..265401f3 100644
+index 00df0acc..a10e3136 100644
 --- a/apps/web/src/components/Sidebar.tsx
 +++ b/apps/web/src/components/Sidebar.tsx
-@@ -144,8 +144,15 @@ import { useProjectPin } from "../hooks/useProjectGroupUpdate";
+@@ -2,6 +2,7 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+ import { type M, msg, T, useGT, useMessages, plural, part } from "gt-react";
+ import { useSearchQueryHistoryStore } from "../searchQueryHistoryStore";
+ import { attachSidebarTree } from "../lib/sidebarTree";
++import { isWindowBlur } from "../lib/keptFocus";
+ import { type EnvironmentId, type ScopedProjectRef } from "@t3tools/contracts";
+ import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
+ import {
+@@ -144,8 +145,15 @@ import { useProjectPin } from "../hooks/useProjectGroupUpdate";
  import { useSidebarProjectGroups } from "../hooks/useSidebarProjectGroups";
  import { isCommandPaletteOpen, openCommandPalette } from "../commandPaletteBus";
  import { registerAdvanceToNextThread } from "../advanceToNextThread";
@@ -1301,7 +1321,7 @@ index 00df0acc..265401f3 100644
  import { useClientSettings } from "../hooks/useSettings";
  import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
  import { useLocalStorage } from "../hooks/useLocalStorage";
-@@ -219,8 +226,6 @@ import {
+@@ -219,8 +227,6 @@ import {
    resolveSidebarDropTarget,
    resolveSidebarDropVerb,
    resolveSidebarReorderableThreadKeys,
@@ -1310,7 +1330,7 @@ index 00df0acc..265401f3 100644
    shouldNavigateAfterThreadPark,
    sidebarListItemId,
    sidebarThreadKeyAtY,
-@@ -1138,7 +1143,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1138,7 +1144,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
    const [optimisticDrop, setOptimisticDrop] = useState<SidebarOptimisticDrop | null>(null);
    const threadSearchInputRef = useRef<HTMLInputElement>(null);
    const clearSearchHistoryRef = useRef<HTMLButtonElement>(null);
@@ -1319,7 +1339,7 @@ index 00df0acc..265401f3 100644
    const [threadSearchQuery, setThreadSearchQuery] = useState("");
    const recentSearches = useSearchQueryHistoryStore((state) => state.queries);
    const [searchHighlightKey, setSearchHighlightKey] = useState<string | null>(null);
-@@ -1231,7 +1236,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1231,7 +1237,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
      canClearMissingScope: allProjectSnapshotsReady && allProjectConfigsReady,
    });
    const isSearchingThreads = threadSearchQuery.trim().length > 0;
@@ -1329,7 +1349,7 @@ index 00df0acc..265401f3 100644
    const showThreadList = !isSearchingThreads && !showRecentSearches;
    const allThreads = useQuietThreadShells(isSearchingThreads);
    const threads =
-@@ -1743,7 +1749,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1743,7 +1750,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
        threadSearchMatchKey({ environmentId: thread.environmentId, threadId: thread.id }),
      );
      const query = threadSearch.query;
@@ -1340,7 +1360,7 @@ index 00df0acc..265401f3 100644
      if (match) openThreadFindOnQuery(scopedThreadKey(ref), findForMessageMatch(match, query));
    };
    const handleThreadSearchKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
-@@ -1960,6 +1968,38 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1960,6 +1969,38 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
    const attemptSettleStable = useStableCallback(attemptSettle);
    // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers this sidebar's settle handler in the module-level settleAndAdvance registry
    useEffect(() => registerSettleAndAdvance(attemptSettleStable), [attemptSettleStable]);
@@ -1379,7 +1399,7 @@ index 00df0acc..265401f3 100644
    // Send-and-next stops at the end of the list (new thread) instead of wrapping to the top.
    const planNextThreadStable = useStableCallback(
      (threadRef: ScopedThreadRef) =>
-@@ -3685,50 +3725,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -3685,50 +3726,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
        )
      : null;
  
@@ -1430,7 +1450,15 @@ index 00df0acc..265401f3 100644
    return (
      <SidebarFolderDrop>
        <SidebarChromeHeader isElectron={isElectron} />
-@@ -3779,11 +3775,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -3749,6 +3746,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+             className="z-[1]"
+             onBlur={(event) => {
+               const next = event.relatedTarget;
++              if (isWindowBlur(event.target)) return;
+               if (
+                 next &&
+                 (event.currentTarget.contains(next) || next === clearSearchHistoryRef.current)
+@@ -3779,11 +3777,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                    onOpenAddProject={openAddProjectCommandPalette}
                  />
                }
@@ -2934,10 +2962,10 @@ index 5b1fd473..b503a8ff 100644
    select: THREAD_DETAILS_PANEL_SELECT_ROW_CLASS,
 diff --git a/apps/web/src/components/chat/ThreadDetailsOutline.tsx b/apps/web/src/components/chat/ThreadDetailsOutline.tsx
 new file mode 100644
-index 00000000..380f2c23
+index 00000000..a4c0846a
 --- /dev/null
 +++ b/apps/web/src/components/chat/ThreadDetailsOutline.tsx
-@@ -0,0 +1,494 @@
+@@ -0,0 +1,493 @@
 +import { useAtomValue } from "@effect/atom-react";
 +import {
 +  dedupeProviderSkillsByName,
@@ -3202,7 +3230,6 @@ index 00000000..380f2c23
 +    provider ? resolveProviderSkillsForCwd(provider, props.cwd) : EMPTY_SKILLS,
 +  ).filter((skill) => skill.enabled && !skill.path.includes("://"));
 +  const groups = groupThreadDetailsSkills(skills);
-+  const isShort = skills.length <= SKILLS_SHOWN_AT_ONCE || groups.length === 1;
 +  const row = (skill: ServerProviderSkill, described: boolean) => (
 +    <DetailButton
 +      key={skill.path}
@@ -3229,7 +3256,7 @@ index 00000000..380f2c23
 +                  : (group.plugin ?? gt`Plugins`)
 +            }
 +            value={count}
-+            startsOpen={isShort}
++            startsOpen={false}
 +          >
 +            {group.families.map((family) => (
 +              <DetailGroup
@@ -3344,7 +3371,7 @@ index 00000000..380f2c23
 +      aria-label={props.name}
 +      tabIndex={0}
 +      data-details-text
-+      className="mx-1 my-1 max-h-72 overflow-x-hidden overflow-y-auto overscroll-contain rounded-lg border border-foreground/12 px-3 py-2 outline-none focus-visible:border-foreground/40"
++      className="mx-1 my-1 max-h-[min(34rem,60vh)] overflow-x-hidden overflow-y-auto overscroll-contain rounded-lg border border-foreground/12 px-3 py-2 outline-none focus-visible:border-foreground/40"
 +    >
 +      <ChatMarkdown
 +        text={props.contents.replace(/^---[\s\S]*?\n---\s*/, "")}
@@ -4045,11 +4072,13 @@ index fd453a48..daef4b80 100644
  }
 diff --git a/apps/web/src/components/chat/threadDetailsNavigation.ts b/apps/web/src/components/chat/threadDetailsNavigation.ts
 new file mode 100644
-index 00000000..e38bb59e
+index 00000000..cd2a031d
 --- /dev/null
 +++ b/apps/web/src/components/chat/threadDetailsNavigation.ts
-@@ -0,0 +1,127 @@
+@@ -0,0 +1,152 @@
 +import type { FocusEvent, KeyboardEvent } from "react";
++
++import { isWindowBlur } from "../../lib/keptFocus";
 +
 +const CONTROLS =
 +  'button:not(:disabled), a[href], [role="button"]:not([aria-disabled="true"]), [data-details-text]';
@@ -4077,6 +4106,22 @@ index 00000000..e38bb59e
 +        (left, right) => left.getBoundingClientRect().left - right.getBoundingClientRect().left,
 +      ),
 +    );
++}
++
++/** Scrolls the wide blocks in view inside a text sideways; false when none can go that way. */
++function moveWideBlocks(text: HTMLElement, direction: 1 | -1): boolean {
++  const frame = text.getBoundingClientRect();
++  let moved = false;
++  for (const block of text.querySelectorAll<HTMLElement>("*")) {
++    const hidden = block.scrollWidth - block.clientWidth;
++    if (hidden <= 1 || !/auto|scroll/.test(getComputedStyle(block).overflowX)) continue;
++    const rect = block.getBoundingClientRect();
++    if (rect.bottom <= frame.top || rect.top >= frame.bottom) continue;
++    if (direction === 1 ? block.scrollLeft >= hidden - 1 : block.scrollLeft <= 0) continue;
++    block.scrollBy({ left: direction * 80 });
++    moved = true;
++  }
++  return moved;
 +}
 +
 +/** The line that unfolded this one, where Left goes back to. */
@@ -4117,6 +4162,12 @@ index 00000000..e38bb59e
 +      text.scrollBy({ top: vertical * 56 });
 +      return;
 +    }
++  }
++  // Right and Left move the tables that are wider than the text; at their start, Left goes back.
++  if (text !== null && horizontal !== 0 && moveWideBlocks(text, horizontal)) {
++    event.preventDefault();
++    event.stopPropagation();
++    return;
 +  }
 +  const rows = controlRows(card);
 +  const current = text ?? target;
@@ -4164,7 +4215,8 @@ index 00000000..e38bb59e
 +export function markThreadDetailsRow(event: FocusEvent<HTMLElement>): void {
 +  const target = event.target;
 +  if (!(target instanceof HTMLElement) || !event.currentTarget.contains(target)) return;
-+  if (textOf(target) !== null) return;
++  // Back from another window, the line is still marked and moved in.
++  if (textOf(target) !== null || target.hasAttribute("data-details-row")) return;
 +  if (!controlRows(event.currentTarget).some((controls) => controls[0] === target)) return;
 +  target.style.setProperty("--details-row-pad", getComputedStyle(target).paddingInlineStart);
 +  // A line with a description keeps the arrow next to its name.
@@ -4173,7 +4225,7 @@ index 00000000..e38bb59e
 +}
 +
 +export function unmarkThreadDetailsRow(event: FocusEvent<HTMLElement>): void {
-+  if (!(event.target instanceof HTMLElement)) return;
++  if (!(event.target instanceof HTMLElement) || isWindowBlur(event.target)) return;
 +  event.target.removeAttribute("data-details-row");
 +}
 diff --git a/apps/web/src/components/chat/threadDetailsSkills.ts b/apps/web/src/components/chat/threadDetailsSkills.ts
@@ -6199,7 +6251,7 @@ index 67b11e60..6209e5fe 100644
      unsnoozeThread,
      pinThread,
 diff --git a/apps/web/src/index.css b/apps/web/src/index.css
-index ae43e5fc..0c59375c 100644
+index ae43e5fc..02cd645c 100644
 --- a/apps/web/src/index.css
 +++ b/apps/web/src/index.css
 @@ -2376,6 +2376,16 @@ code {
@@ -6219,7 +6271,7 @@ index ae43e5fc..0c59375c 100644
  .chat-markdown strong {
    font-weight: 700;
  }
-@@ -2916,3 +2926,324 @@ code {
+@@ -2916,3 +2926,353 @@ code {
  .messages-timeline-scroll:focus-visible {
    outline: none;
  }
@@ -6295,16 +6347,20 @@ index ae43e5fc..0c59375c 100644
 +}
 +/* While another row is being chosen, only its arrow shows. */
 +[data-workspace-area="sidebar"]:has(
-+    [data-sidebar-row]:is(:focus-visible, [data-shortcut-focus]:focus)
++    [data-sidebar-row]:is(:focus-visible, [data-shortcut-focus], [data-kept-focus])
 +  )
-+  [data-sidebar-row][aria-current="page"]:not(:focus) {
++  [data-sidebar-row][aria-current="page"]:not(:focus, [data-shortcut-focus], [data-kept-focus]) {
 +  &::before,
 +  &::after {
 +    height: 0;
 +    opacity: 0;
 +  }
 +}
-+[data-sidebar-row]:has([data-row-title]):is(:focus-visible, [data-shortcut-focus]:focus) {
++[data-sidebar-row]:has([data-row-title]):is(
++    :focus-visible,
++    [data-shortcut-focus],
++    [data-kept-focus]
++  ) {
 +  box-shadow: none;
 +  [data-row-title] {
 +    padding-inline-start: 1rem;
@@ -6458,16 +6514,16 @@ index ae43e5fc..0c59375c 100644
 +  }
 +}
 +/* While another section is being chosen, only its arrow shows. */
-+nav:has([data-settings-section]:focus-visible)
-+  [data-settings-section][aria-current="page"]:not(:focus-visible) {
++nav:has([data-settings-section]:is(:focus-visible, [data-kept-focus]))
++  [data-settings-section][aria-current="page"]:not(:focus-visible, [data-kept-focus]) {
 +  &::before,
 +  &::after {
 +    height: 0;
 +    opacity: 0;
 +  }
 +}
-+[data-settings-section]:focus-visible,
-+[data-surface-list]:is(:focus, :hover) [data-surface-option="current"],
++[data-settings-section]:is(:focus-visible, [data-kept-focus]),
++[data-surface-list]:is(:focus, :hover, [data-kept-focus]) [data-surface-option="current"],
 +#settings-search-results [role="option"][aria-selected="true"] {
 +  padding-inline-start: 1.625rem;
 +  background-color: transparent;
@@ -6496,11 +6552,11 @@ index ae43e5fc..0c59375c 100644
 +}
 +
 +/* t3-extras: the thread's floating card is walked with the arrows; the same mark shows the line. */
-+[data-thread-details-card] :is(button, a, [role="button"]):focus-visible {
++[data-thread-details-card] :is(button, a, [role="button"]):is(:focus-visible, [data-kept-focus]) {
 +  box-shadow: none;
 +  background-color: color-mix(in srgb, var(--foreground) 10%, transparent);
 +}
-+[data-thread-details-card] [data-details-row]:focus-visible {
++[data-thread-details-card] [data-details-row]:is(:focus-visible, [data-kept-focus]) {
 +  padding-inline-start: calc(var(--details-row-pad, 0.625rem) + 1rem);
 +  background-color: transparent !important;
 +  color: var(--contrast-foreground);
@@ -6528,6 +6584,31 @@ index ae43e5fc..0c59375c 100644
 +    translate: none;
 +    rotate: 45deg;
 +  }
++}
++
++[data-details-text] {
++  table {
++    font-size: 0.6875rem;
++    line-height: 1.45;
++  }
++  :is(th, td) {
++    min-width: 5.5rem;
++    padding: 0.3rem 0.5rem;
++  }
++  .chat-markdown-codeblock pre {
++    padding: 0.5rem 0.625rem;
++    font-size: 0.6875rem;
++  }
++  /* A long file name takes two lines instead of an ellipsis. */
++  p a *,
++  li a * {
++    overflow: visible;
++    white-space: normal;
++    overflow-wrap: anywhere;
++  }
++}
++[data-details-text][data-kept-focus] {
++  border-color: color-mix(in srgb, var(--foreground) 40%, transparent);
 +}
 +
 +/* t3-extras: titles sized for the card's narrow text. */
@@ -6781,6 +6862,81 @@ index 00000000..e5666469
 +  picture.getBoundingClientRect();
 +  picture.style.transform = "none";
 +  picture.style.opacity = "1";
++}
+diff --git a/apps/web/src/lib/keptFocus.ts b/apps/web/src/lib/keptFocus.ts
+new file mode 100644
+index 00000000..e80220b4
+--- /dev/null
++++ b/apps/web/src/lib/keptFocus.ts
+@@ -0,0 +1,69 @@
++// Lists walked with the arrows whose chosen line index.css marks while it has the focus.
++const CHOSEN_SELECTOR =
++  "[data-sidebar-row], [data-settings-section], [data-surface-list], [data-thread-details-card] *";
++
++/**
++ * True for a blur that only means the window is no longer the active one: the element is still the
++ * document's focus and gets it back with the window.
++ */
++export function isWindowBlur(target: EventTarget | null): boolean {
++  return target instanceof Element && target.ownerDocument.activeElement === target;
++}
++
++/** Marks a row that a shortcut focused, where browsers skip :focus-visible. */
++export function markShortcutFocus(row: HTMLElement): void {
++  row.setAttribute("data-shortcut-focus", "");
++  const onBlur = () => {
++    if (isWindowBlur(row)) return;
++    row.removeAttribute("data-shortcut-focus");
++    row.removeEventListener("blur", onBlur);
++  };
++  row.addEventListener("blur", onBlur);
++}
++
++/**
++ * t3-extras: keeps the chosen line marked with `data-kept-focus` while the window is not the active
++ * one and after it returns. :focus-visible stops matching meanwhile, and can stay off afterwards.
++ */
++export function startKeptFocus(doc: Document): () => void {
++  let kept: Element | null = null;
++  let chosen: Element | null = null;
++  const release = () => {
++    kept?.removeAttribute("data-kept-focus");
++    kept = null;
++  };
++  const isChosen = (element: Element) =>
++    element.matches(CHOSEN_SELECTOR) &&
++    element.matches(
++      ":focus-visible, [data-shortcut-focus], [data-kept-focus], [data-surface-list]",
++    );
++  const onFocusIn = (event: FocusEvent) => {
++    if (event.target !== kept) release();
++    chosen = event.target instanceof Element && isChosen(event.target) ? event.target : null;
++  };
++  // A key pressed on a clicked line turns it into a chosen one without a focus event.
++  const onKeyUp = () => {
++    const active = doc.activeElement;
++    chosen = active !== null && isChosen(active) ? active : null;
++  };
++  const onFocusOut = (event: FocusEvent) => {
++    if (!isWindowBlur(event.target)) {
++      release();
++      return;
++    }
++    if (chosen === null || chosen !== event.target) return;
++    kept = chosen;
++    kept.setAttribute("data-kept-focus", "");
++  };
++  doc.addEventListener("focusin", onFocusIn);
++  doc.addEventListener("focusout", onFocusOut);
++  doc.addEventListener("keyup", onKeyUp, true);
++  doc.addEventListener("pointerdown", release, true);
++  return () => {
++    release();
++    doc.removeEventListener("focusin", onFocusIn);
++    doc.removeEventListener("focusout", onFocusOut);
++    doc.removeEventListener("keyup", onKeyUp, true);
++    doc.removeEventListener("pointerdown", release, true);
++  };
 +}
 diff --git a/apps/web/src/lib/messageBox.ts b/apps/web/src/lib/messageBox.ts
 new file mode 100644
@@ -7094,6 +7250,34 @@ index 00000000..f458a7f4
 +export function clearThreadSearchBox() {
 +  clearSearch?.();
 +}
+diff --git a/apps/web/src/lib/workspaceFocus.ts b/apps/web/src/lib/workspaceFocus.ts
+index 3d1ca8b3..4aaf9344 100644
+--- a/apps/web/src/lib/workspaceFocus.ts
++++ b/apps/web/src/lib/workspaceFocus.ts
+@@ -3,6 +3,7 @@ import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
+ import { dismissContextMenu } from "../contextMenuFallback";
+ import { useRightPanelStore } from "../rightPanelStore";
+ import { threadPopoutWindow } from "../threadPopoutStore";
++import { startKeptFocus } from "./keptFocus";
+ 
+ const AREA_SELECTOR = "[data-workspace-area]";
+ // Excludes non-modal notifications and non-dialog popups; recovery focuses only open dialogs.
+@@ -140,6 +141,7 @@ export function createWorkspaceFocusController(doc: Document) {
+     if (lastFocused.size > 64) lastFocused.delete(lastFocused.keys().next().value!);
+   };
+   doc.addEventListener("focusin", remember);
++  const stopKeptFocus = startKeptFocus(doc);
+ 
+   const focusArea = (area: HTMLElement, restore = true, nested = true, keepScroll = false) => {
+     const key = area.dataset.workspaceFocusKey ?? area.dataset.workspaceArea!;
+@@ -429,6 +431,7 @@ export function createWorkspaceFocusController(doc: Document) {
+     dispose: () => {
+       cancelRequest();
+       unmarkKeyboardArea();
++      stopKeptFocus();
+       doc.removeEventListener("focusin", remember);
+       doc.removeEventListener("focusout", recover);
+       doc.removeEventListener("pointerdown", onPointerDown, true);
 diff --git a/apps/web/src/main.tsx b/apps/web/src/main.tsx
 index 21a4ca66..33caea77 100644
 --- a/apps/web/src/main.tsx
