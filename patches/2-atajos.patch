@@ -749,6 +749,41 @@ index a1431069..e5f0d631 100644
              <Sidebar
                side="left"
                collapsible="offcanvas"
+diff --git a/apps/web/src/components/ChatView.tsx b/apps/web/src/components/ChatView.tsx
+index 5985f205..1b72a115 100644
+--- a/apps/web/src/components/ChatView.tsx
++++ b/apps/web/src/components/ChatView.tsx
+@@ -4470,7 +4470,7 @@ export default function ChatView(props: ChatViewProps) {
+                   >
+                     <ChildThreadApprovals threadRef={activeThreadRef} />
+                     <div className="relative">
+-                      <ComposerSurface.Shell contextRow={showComposerContextStrip}>
++                      <ComposerSurface.Shell>
+                         <ComposerSurface.Host
+                           inert={queuedRunEdit.isSaving}
+                           aria-busy={queuedRunEdit.isSaving}
+@@ -4618,9 +4618,8 @@ export default function ChatView(props: ChatViewProps) {
+                                   (activeThreadShell ?? activeThread)?.pullRequests
+                                 }
+                                 onComposerOverlayHeightChange={publishComposerOverlayHeightStable}
+-                                permissionsShownInStrip={
+-                                  showComposerContextStrip && !isServerThread
+-                                }
++                                // t3-extras: the row is hidden, so the model picker offers permissions.
++                                permissionsShownInStrip={false}
+                                 promptRef={promptRef}
+                                 composerImagesRef={composerImagesRef}
+                                 composerFilesRef={composerFilesRef}
+@@ -4680,7 +4679,8 @@ export default function ChatView(props: ChatViewProps) {
+                             className="relative z-0"
+                           >
+                             {showComposerContextStrip && (
+-                              <div className="pointer-events-auto">
++                              // t3-extras: hidden, yet mounted so its shortcut opens the branch picker.
++                              <div className="pointer-events-none h-0 opacity-0">
+                                 <BranchToolbar
+                                   forceNewWorktree={multipleModelSelections !== null}
+                                   ref={branchToolbarRef}
 diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
 index 00df0acc..265401f3 100644
 --- a/apps/web/src/components/Sidebar.tsx
@@ -926,10 +961,52 @@ index 8a5c4a33..8e84a000 100644
    );
  }
 diff --git a/apps/web/src/components/chat/ChatComposer.tsx b/apps/web/src/components/chat/ChatComposer.tsx
-index 48e85614..c341671e 100644
+index 48e85614..5654a643 100644
 --- a/apps/web/src/components/chat/ChatComposer.tsx
 +++ b/apps/web/src/components/chat/ChatComposer.tsx
-@@ -3160,7 +3160,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+@@ -75,7 +75,6 @@ import {
+ } from "@t3tools/client-runtime/state/runtime";
+ import { appAtomRegistry } from "../../rpc/atomRegistry";
+ import { projectEnvironment } from "../../state/projects";
+-import * as Option from "effect/Option";
+ import * as Schema from "effect/Schema";
+ import { formatComposerModelMention } from "@t3tools/client-runtime/composer-model-mentions";
+ import { isPasteAsTextShortcut } from "@t3tools/client-runtime/text-paste";
+@@ -124,7 +123,6 @@ import {
+   extendReplacementRangeForTrailingSpace,
+   replaceTextRange,
+ } from "../../composer-logic";
+-import { DEFAULT_COMPOSER_PLACEHOLDER } from "../../composerPlaceholder";
+ import { deriveComposerSendState, getAntigravitySendBlockReason } from "../ChatView.logic";
+ import { threadHasStarted } from "../../lib/chatThreadActions";
+ import {
+@@ -268,7 +266,6 @@ import {
+   composerSuggestionOptionId,
+ } from "./ComposerCommandMenu";
+ import {
+-  ComposerAttachButton,
+   ComposerAttachInput,
+   ComposerAttachmentFileList,
+   ComposerAttachmentMediaRow,
+@@ -358,7 +355,6 @@ import {
+   readEnvironmentScope,
+   readPreparedConnection,
+   useEnvironmentScope,
+-  usePreparedConnection,
+ } from "../../state/session";
+ import type { ReviewCommentContext } from "../../reviewCommentContext";
+ import { useComposerRestingTransition } from "./useComposerRestingTransition";
+@@ -2496,7 +2492,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+   ) : null;
+   const speechDownload = speechInput.state.phase === "idle" ? (speechInput.download ?? null) : null;
+   // Another draft's recording dims this mic in place, so the footer keeps its width.
+-  const showMic = speechInput.available || speechDownload || speechInput.busyElsewhere;
++  // t3-extras: no button to start dictation; its controls show only once it runs from the shortcut.
++  const showMic = speechInput.state.phase !== "idle" || speechDownload !== null;
+   const speechControls =
+     showMic || speechInput.state.phase === "error" ? (
+       <>
+@@ -3160,7 +3157,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
    };
    const expandMobileComposerStable = useStableCallback(expandMobileComposer);
  
@@ -938,7 +1015,70 @@ index 48e85614..c341671e 100644
    const { suggestion: promptSuggestion, dismiss: dismissPromptSuggestion } = usePromptSuggestion(
      environmentId,
      activeThread,
-@@ -5206,7 +5206,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+@@ -3885,39 +3882,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+   };
+   const addComposerFoldersStable = useStableCallback(addComposerFolders);
+ 
+-  // A synchronous IPC read on desktop; the setting only changes with a restart, so read it once.
+-  const [localEnvironmentDisabledAtMount] = useState(isLocalEnvironmentDisabled);
+-  const preparedConnection = usePreparedConnection(environmentId);
+-  const pickFolder = window.desktopBridge?.pickFolder;
+-  // The picker returns a path on this computer, so it is offered under the same rule as dropped
+-  // folders. It refuses to open while the local environment is off, even for a loopback server.
+-  const canPickLocalFolder =
+-    pickFolder !== undefined &&
+-    !localEnvironmentDisabledAtMount &&
+-    folderDropTarget({
+-      localEnvironmentDisabled: localEnvironmentDisabledAtMount,
+-      environmentId,
+-      primaryEnvironmentId,
+-      connection: Option.getOrNull(preparedConnection),
+-      isDesktopRenderer: true,
+-      // Only "remote" or not matters here; WSL conversion is decided when a folder is picked.
+-      primaryRunsInWsl: false,
+-    }) !== "remote";
+-  const pickComposerFolder = async () => {
+-    const target = resolveFolderTarget();
+-    if (!pickFolder || target === "remote") return;
+-    const draftKey = attachmentTargetKeyRef.current;
+-    // gitCwd is a path on the backend; it only names a folder here when no WSL conversion applies.
+-    const initialPath = target === "local" ? gitCwd : null;
+-    const path = await pickFolder(initialPath ? { initialPath } : undefined).catch(() => {
+-      toastManager.add({ type: "error", title: gt`Couldn't open the folder picker` });
+-      return null;
+-    });
+-    if (path === null) return;
+-    addFolderPaths([{ name: path, path }], target, draftKey);
+-  };
+-  const pickComposerFolderStable = useStableCallback(pickComposerFolder);
+-
+   const offerToStorePastedSecret = (
+     clipboard: PastedComposerClipboard,
+     data: DataTransfer,
+@@ -4800,13 +4764,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+         onRemoveFile={removeComposerFileFromDraft}
+       />
+     ) : null;
+-  const composerAttachButton =
+-    showComposerAttachAction && !speechInput.freezesEditor ? (
+-      <ComposerAttachButton
+-        onOpenPicker={() => composerAttachInputRef.current?.click()}
+-        onPickFolder={canPickLocalFolder ? pickComposerFolderStable : undefined}
+-      />
+-    ) : null;
+   // Resolved outside the footer's JSX: inline, the prompt becomes a dependency of the whole footer and every typed character rebuilds it.
+   const alternateSendShortcutLabel = shortcutLabelForCommand(
+     keybindings,
+@@ -5185,7 +5142,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+                             ? gt`Choose a project above to start a thread`
+                             : showProviderUnavailable
+                               ? gt`Enable a provider in Settings to send a message`
+-                              : (offeredPromptSuggestion ?? m(DEFAULT_COMPOSER_PLACEHOLDER))
++                              : (offeredPromptSuggestion ?? "")
+                     }
+                     placeholderSuffix={
+                       offeredPromptSuggestion !== null ? (
+@@ -5206,7 +5163,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                          >
                            <span className="pointer-coarse:hidden">
                              <Kbd dir="ltr" variant="outline">
@@ -947,6 +1087,14 @@ index 48e85614..c341671e 100644
                              </Kbd>
                            </span>
                            <span
+@@ -5285,7 +5242,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+                     "hidden sm:flex",
+                 )}
+               >
+-                {composerAttachButton ? <div className="me-2">{composerAttachButton}</div> : null}
+                 {keys.length > 0 ? (
+                   <Button
+                     type="button"
 diff --git a/apps/web/src/components/chat/ChatHeader.tsx b/apps/web/src/components/chat/ChatHeader.tsx
 index 80eb2b4a..fba52dc8 100644
 --- a/apps/web/src/components/chat/ChatHeader.tsx
@@ -1031,6 +1179,30 @@ index 80eb2b4a..fba52dc8 100644
    const openMenuFromTitle = (event: ReactMouseEvent<HTMLButtonElement>) => {
      if (isTrailingDoubleClick(event.detail)) return;
      const rect = event.currentTarget.getBoundingClientRect();
+diff --git a/apps/web/src/components/chat/ComposerPrimaryActions.tsx b/apps/web/src/components/chat/ComposerPrimaryActions.tsx
+index 04dca316..e098a448 100644
+--- a/apps/web/src/components/chat/ComposerPrimaryActions.tsx
++++ b/apps/web/src/components/chat/ComposerPrimaryActions.tsx
+@@ -416,7 +416,8 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
+ 
+   if (
+     (canInterrupt || stopPhase === "pending" || stopPhase === "timedOut") &&
+-    !hasSendableContent &&
++    // t3-extras: Enter sends, so Stop stays in view while a message is being written.
++    (compactBeforeSendTokens === null || !hasSendableContent) &&
+     !isEditingQueuedMessage &&
+     !isSendHeld
+   ) {
+@@ -533,7 +534,8 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
+     </button>
+   );
+ 
+-  const submit = (
++  // t3-extras: Enter sends, so the button shows only when it does or reports something else.
++  const submit = !(showResume || isEditingQueuedMessage || isSendHeld) ? null : (
+     <Tooltip key="submit">
+       <TooltipTrigger render={<span className="inline-flex" />}>{sendButton}</TooltipTrigger>
+       <TooltipPopup>{submitTooltip}</TooltipPopup>
 diff --git a/apps/web/src/components/chat/composerCommandKey.test.ts b/apps/web/src/components/chat/composerCommandKey.test.ts
 index 155f83c9..2fdd409e 100644
 --- a/apps/web/src/components/chat/composerCommandKey.test.ts
@@ -1658,10 +1830,10 @@ index 67b11e60..6209e5fe 100644
      unsnoozeThread,
      pinThread,
 diff --git a/apps/web/src/index.css b/apps/web/src/index.css
-index ae43e5fc..7b9efb83 100644
+index ae43e5fc..2619a0f8 100644
 --- a/apps/web/src/index.css
 +++ b/apps/web/src/index.css
-@@ -2916,3 +2916,142 @@ code {
+@@ -2916,3 +2916,175 @@ code {
  .messages-timeline-scroll:focus-visible {
    outline: none;
  }
@@ -1766,6 +1938,39 @@ index ae43e5fc..7b9efb83 100644
 +  &::after {
 +    top: calc(anchor(--row-title center, 50%) - 1px);
 +    rotate: 45deg;
++  }
++}
++/* t3-extras: the message box has no box, only a line above it and the text lined up with the chat.
++   The model shows its name and effort, without the provider's icon. */
++[data-slot="composer-shell"]::before,
++[data-slot="composer-host"]::before,
++[data-slot="composer-host"]::after {
++  display: none;
++}
++[data-slot="composer-host"] {
++  box-shadow: none;
++}
++[data-chat-composer-footer-controls="true"] [data-chat-provider-model-picker-icon] {
++  display: none;
++}
++[data-chat-composer-main-surface="true"] {
++  border-top: 1px solid color-mix(in srgb, var(--foreground) 14%, transparent);
++  border-radius: 0;
++  background: var(--background);
++  box-shadow: none;
++  &::before,
++  &::after {
++    display: none;
++  }
++  [data-chat-composer-body="true"] {
++    padding-inline: 3px;
++  }
++  [data-chat-composer-footer="true"] {
++    padding-inline: 3px;
++  }
++  /* The model's own padding would keep its name away from the end of the line. */
++  [data-chat-composer-footer-controls="true"]:last-child {
++    margin-inline-end: -10px;
 +  }
 +}
 +/* The same arrow marks the search result that Enter opens. */
