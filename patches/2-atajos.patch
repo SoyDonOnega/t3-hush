@@ -1,20 +1,22 @@
 diff --git a/apps/web/src/appInit.tsx b/apps/web/src/appInit.tsx
-index 186152d2..f08d2ee1 100644
+index 186152d2..03998565 100644
 --- a/apps/web/src/appInit.tsx
 +++ b/apps/web/src/appInit.tsx
-@@ -62,6 +62,7 @@ import { environmentProjects } from "./state/projects";
+@@ -62,6 +62,8 @@ import { environmentProjects } from "./state/projects";
  import { primaryRelayTracingAllowedAtom, primaryServerConfigAtom } from "./state/server";
  import { environmentShell } from "./state/shell";
  import { startWorkspaceFocus } from "./lib/workspaceFocus";
 +import { turnNotificationsOnOnce } from "./lib/notificationsOnce";
++import { turnOneLineOnOnce } from "./lib/oneLineOnce";
  import { startI18n, whenLocaleReady } from "./i18n/runtime";
  import { guardDomAgainstPageTranslation } from "./lib/pageTranslationGuard";
  import { registerOpenFavoriteEditorCommand } from "./components/chat/OpenInPickerShortcut";
-@@ -292,6 +293,7 @@ export function startAppServices(): AppRouter {
+@@ -292,6 +294,8 @@ export function startAppServices(): AppRouter {
    void whenLocaleReady().then(() => startDocumentTitle(router));
    startKeybindingsUpdateToasts();
    startThreadNotifications(appAtomRegistry, router);
-+  void turnNotificationsOnOnce();
++  // One after the other: each writes the whole settings.
++  void turnOneLineOnOnce().then(turnNotificationsOnOnce);
    startHostEnvironmentLookup();
    appAtomRegistry.subscribe(primaryRelayTracingAllowedAtom, setServerRelayTelemetry, {
      immediate: true,
@@ -2397,6 +2399,104 @@ index 8d285347..0b4f3173 100644
          </p>
        )}
        {groupName === null || !sendsToGroup ? null : (
+diff --git a/apps/web/src/components/chat/MessagesTimeline.logic.ts b/apps/web/src/components/chat/MessagesTimeline.logic.ts
+index a4d20f0c..0fa75978 100644
+--- a/apps/web/src/components/chat/MessagesTimeline.logic.ts
++++ b/apps/web/src/components/chat/MessagesTimeline.logic.ts
+@@ -629,6 +629,8 @@ type MessagesTimelineRowContent =
+       createdAt: string | null;
+       /** A running compaction owns the working row, so its divider appears only once it ends. */
+       compacting?: true;
++      /** t3-extras: the current step, when one line stands for all the work. */
++      line?: { entry?: WorkLogEntry; text?: string; answering?: boolean };
+     }
+   | {
+       kind: "thinking";
+@@ -664,6 +666,8 @@ type MessagesTimelineRowContent =
+     }
+   | {
+       kind: "turn-fold";
++      /** t3-extras: closed under the answer instead of open above it. */
++      underAnswer?: boolean;
+       agents?: TurnAgents | undefined;
+       deferredWorkItemIds?: ReadonlyArray<string>;
+       id: string;
+@@ -3298,6 +3302,7 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
+       return (
+         a.createdAt === (b as typeof a).createdAt &&
+         a.compacting === (b as typeof a).compacting &&
++        shallow(a.line, (b as typeof a).line) &&
+         shallow(a.agents, (b as typeof a).agents)
+       );
+     case "thinking": {
+@@ -3334,7 +3339,10 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
+         a.createdAt === bf.createdAt &&
+         a.label === bf.label &&
+         a.expanded === bf.expanded &&
+-        (a.kind !== "turn-fold" || (bf.kind === "turn-fold" && shallow(a.agents, bf.agents))) &&
++        (a.kind !== "turn-fold" ||
++          (bf.kind === "turn-fold" &&
++            a.underAnswer === bf.underAnswer &&
++            shallow(a.agents, bf.agents))) &&
+         anchors.length === nextAnchors.length &&
+         anchors.every((id, index) => id === nextAnchors[index])
+       );
+diff --git a/apps/web/src/components/chat/MessagesTimeline.tsx b/apps/web/src/components/chat/MessagesTimeline.tsx
+index f496f184..e1b64995 100644
+--- a/apps/web/src/components/chat/MessagesTimeline.tsx
++++ b/apps/web/src/components/chat/MessagesTimeline.tsx
+@@ -175,6 +175,7 @@ import {
+ } from "./timelineViewport";
+ import { useThreadFindPositionReader } from "./useThreadFindPositionReader";
+ import { ThreadActivityAnnouncer } from "./ThreadActivityAnnouncer";
++import { oneLineRows } from "./oneLineRows";
+ import { useStableHandoffRuns, useIncrementalTimelineRows, useStableRows } from "./useTimelineRows";
+ import { useClientSettings } from "../../hooks/useSettings";
+ import { useAtomValue } from "@effect/atom-react";
+@@ -667,8 +668,15 @@ const ConversationTimeline = memo(function ConversationTimeline({
+   const screenReaderAnnouncements = useClientSettings(
+     (settings) => settings.screenReaderAnnouncements,
+   );
++  // t3-extras: "One line" takes the place of "Hide successful". Its steps stay a click away, so
++  // the rows are built with all of them, and a search in the chat goes through them too.
++  const oneLine = preferredToolCallVisibility === "hideSuccessful" && !findActive;
+   const toolCallVisibility =
+-    findActive && preferredToolCallVisibility === "zen" ? "hideAll" : preferredToolCallVisibility;
++    preferredToolCallVisibility === "hideSuccessful"
++      ? "showAll"
++      : findActive && preferredToolCallVisibility === "zen"
++        ? "hideAll"
++        : preferredToolCallVisibility;
+   const revealedMessageId = citationRequest?.citation.messageId ?? null;
+   // Imported turns and post-steer work fold under synthetic keys, not the entries' run ids.
+   const findFoldRunIds = findActive
+@@ -794,7 +802,10 @@ const ConversationTimeline = memo(function ConversationTimeline({
+     toolCallVisibility,
+     revealedMessageId,
+   });
+-  const rows = useStableRows(rawRows, listIdentityKey);
++  const rows = useStableRows(
++    oneLine ? oneLineRows(rawRows, timelineEntries, pendingApprovalRequestIds) : rawRows,
++    listIdentityKey,
++  );
+   // A long turn can page its user message out; that thread opens at the end like any other.
+   const anchorLastUserMessage =
+     openAtLastUserMessage &&
+@@ -2405,7 +2416,13 @@ function TurnFoldTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "turn-
+   );
+ 
+   return (
+-    <div className="group/timeline-row border-b border-border/60 pb-2 pe-0.5 pt-1">
++    <div
++      className={cn(
++        "group/timeline-row pe-0.5",
++        row.underAnswer ? "pb-6" : "border-b border-border/60 pb-2 pt-1",
++      )}
++      data-under-answer={row.underAnswer ? "" : undefined}
++    >
+       <div className="relative flex items-center gap-1">
+         <WorkDisclosure
+           expanded={row.expanded}
 diff --git a/apps/web/src/components/chat/ProviderModelPicker.tsx b/apps/web/src/components/chat/ProviderModelPicker.tsx
 index 6d33b6ab..cd1fca61 100644
 --- a/apps/web/src/components/chat/ProviderModelPicker.tsx
@@ -4025,6 +4125,67 @@ index 83285b43..97dd4967 100644
  function AssistantStatusBadge({ status }: { status: string }) {
    return (
      <span className="rounded-full border border-border/70 px-1.5 py-0.5 font-mono text-3xs text-muted-foreground">
+diff --git a/apps/web/src/components/chat/TimelineWorkGroupRows.tsx b/apps/web/src/components/chat/TimelineWorkGroupRows.tsx
+index 201d4882..aafad6b2 100644
+--- a/apps/web/src/components/chat/TimelineWorkGroupRows.tsx
++++ b/apps/web/src/components/chat/TimelineWorkGroupRows.tsx
+@@ -394,6 +394,46 @@ export function WorkDisclosure({
+   );
+ }
+ 
++/** t3-extras: the step under way and its time, the only sign of the work in the chat. */
++function WorkingLine({
++  line,
++  createdAt,
++}: {
++  line: NonNullable<Extract<TimelineRow, { kind: "working" }>["line"]>;
++  createdAt: string | null;
++}) {
++  const ctx = use(TimelineRowCtx);
++  const gt = useGT();
++  const m = useMessages();
++  const { awaitingUser, providerStartingLabel } = use(TimelineRowActivityCtx);
++  const step =
++    line.entry && line.entry.itemType !== "reasoning"
++      ? liveWorkEntryLabel(line.entry, ctx.workspaceRoot, true, m, ctx.windowsHost)
++      : line.text || (providerStartingLabel === null ? gt`Thinking` : m(providerStartingLabel));
++  return (
++    <div
++      data-working-line
++      className="flex h-6 min-w-0 items-baseline gap-2 px-1 text-sm leading-relaxed text-muted-foreground"
++    >
++      {line.answering || awaitingUser ? null : (
++        <span
++          key={step}
++          ref={observeVisibleAnimation}
++          className="relative min-w-0 overflow-hidden text-ellipsis whitespace-nowrap"
++        >
++          {step}
++          <ActivityShimmerOverlay>{step}</ActivityShimmerOverlay>
++        </span>
++      )}
++      {createdAt ? (
++        <span className="shrink-0 opacity-70">
++          <WorkingTimer createdAt={createdAt} />
++        </span>
++      ) : null}
++    </div>
++  );
++}
++
+ export function WorkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "working" }> }) {
+   const { onToggleWorkGroup } = use(TimelineRowCtx);
+   const { isCompacting, isPreparingWorktree, backgroundWorktreeSetup } =
+@@ -412,6 +452,9 @@ export function WorkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind:
+     <T>Working...</T>
+   );
+   const agents = row.agents;
++  if (row.line && !shimmer && !agents && !backgroundWorktreeSetup) {
++    return <WorkingLine line={row.line} createdAt={row.createdAt} />;
++  }
+   return (
+     <div className="border-b border-border/60 pb-2 pt-1">
+       <div
 diff --git a/apps/web/src/components/chat/composerCommandKey.test.ts b/apps/web/src/components/chat/composerCommandKey.test.ts
 index 155f83c9..2fdd409e 100644
 --- a/apps/web/src/components/chat/composerCommandKey.test.ts
@@ -4090,6 +4251,221 @@ index fd453a48..daef4b80 100644
 +    pickerOwnsModeShortcut: !overflowShowsPermissions,
    };
  }
+diff --git a/apps/web/src/components/chat/oneLineRows.test.ts b/apps/web/src/components/chat/oneLineRows.test.ts
+new file mode 100644
+index 00000000..5cb34690
+--- /dev/null
++++ b/apps/web/src/components/chat/oneLineRows.test.ts
+@@ -0,0 +1,92 @@
++import { describe, expect, it } from "vite-plus/test";
++
++import type { TimelineEntry } from "../../session-logic";
++import type { MessagesTimelineRow } from "./MessagesTimeline.logic";
++import { oneLineRows } from "./oneLineRows";
++
++const step = (id: string, extra: object = {}) => ({
++  id,
++  label: id,
++  tone: "tool",
++  itemType: "command_execution",
++  toolLifecycleStatus: "completed",
++  runId: "run",
++  ...extra,
++});
++const work = (id: string, extra?: object) =>
++  ({ kind: "work", id, groupedEntries: [step(id, extra)] }) as unknown as MessagesTimelineRow;
++const message = (id: string, role: string, text = id) =>
++  ({ kind: "message", id, message: { id, role, text } }) as unknown as MessagesTimelineRow;
++const working = { kind: "working", id: "working", createdAt: "now" } as MessagesTimelineRow;
++const fold = (expanded: boolean) =>
++  ({
++    kind: "turn-fold",
++    id: "fold",
++    runId: "run",
++    label: "Worked for 12s",
++    expanded,
++  }) as unknown as MessagesTimelineRow;
++const entry = (id: string, extra?: object) =>
++  ({ kind: "work", id, createdAt: "now", entry: step(id, extra) }) as unknown as TimelineEntry;
++const ids = (rows: ReadonlyArray<MessagesTimelineRow>) => rows.map((row) => row.id);
++
++describe("oneLineRows", () => {
++  it("leaves one line for the steps and short remarks of the live turn", () => {
++    const rows = oneLineRows(
++      [message("ask", "user"), working, work("a"), work("b"), message("Reading.", "assistant")],
++      [],
++      new Set(),
++    );
++    expect(ids(rows)).toEqual(["ask", "working"]);
++    expect(rows[1]).toMatchObject({ line: { text: "Reading." } });
++  });
++
++  it("shows a long answer while it is written", () => {
++    const rows = oneLineRows(
++      [message("ask", "user"), working, work("a"), message("answer", "assistant", "One\n\nTwo")],
++      [],
++      new Set(),
++    );
++    expect(ids(rows)).toEqual(["ask", "answer", "working"]);
++  });
++
++  it("keeps approvals, questions and errors", () => {
++    const approval = { projectedItem: { item: { type: "approval_request", requestId: "r" } } };
++    const rows = oneLineRows(
++      [
++        working,
++        work("approval", approval),
++        work("question", { questionAnswer: {} }),
++        work("error", { itemType: "error" }),
++        work("a"),
++      ],
++      [],
++      new Set(["r"]),
++    );
++    expect(ids(rows)).toEqual(["approval", "question", "error", "working"]);
++  });
++
++  it("puts the closed steps under the answer and the open ones above it", () => {
++    const answer = message("answer", "assistant");
++    const next = message("next", "user");
++    const closed = oneLineRows([fold(false), answer, next], [entry("a")], new Set());
++    expect(ids(closed)).toEqual(["answer", "fold", "next"]);
++    expect(closed[1]).toMatchObject({ label: "12s", underAnswer: true });
++    expect(ids(oneLineRows([fold(true), work("a"), answer], [], new Set()))).toEqual([
++      "fold",
++      "a",
++      "answer",
++    ]);
++  });
++
++  it("keeps a last step that failed, not one Claude got past", () => {
++    const rows = [fold(false), message("answer", "assistant")];
++    const failed = entry("bad", { toolLifecycleStatus: "failed" });
++    expect(ids(oneLineRows(rows, [entry("a"), failed], new Set()))).toEqual([
++      "answer",
++      "bad",
++      "fold",
++    ]);
++    expect(ids(oneLineRows(rows, [failed, entry("a")], new Set()))).toEqual(["answer", "fold"]);
++  });
++});
+diff --git a/apps/web/src/components/chat/oneLineRows.ts b/apps/web/src/components/chat/oneLineRows.ts
+new file mode 100644
+index 00000000..dcd78d29
+--- /dev/null
++++ b/apps/web/src/components/chat/oneLineRows.ts
+@@ -0,0 +1,111 @@
++import { liveThoughtLine } from "@t3tools/client-runtime/work-log/presentation";
++
++import {
++  workEntryDisplayIndicatesToolFailure,
++  workLogEntryIsToolLike,
++  type TimelineEntry,
++} from "../../session-logic";
++import type { MessagesTimelineRow } from "./MessagesTimeline.logic";
++
++/** A reply this long, or with a line break, is an answer to read and not a remark between steps. */
++const REMARK_LENGTH = 200;
++
++type WorkingRow = Extract<MessagesTimelineRow, { kind: "working" }>;
++
++const isReply = (row: MessagesTimelineRow) =>
++  (row.kind === "message" && row.message.role === "assistant") || row.kind === "assistant-meta";
++
++/** Steps the line stands for. Approvals, questions, notices and errors keep their own row. */
++function isStep(row: MessagesTimelineRow, pendingApprovalIds: ReadonlySet<string>): boolean {
++  if (row.kind === "work-toggle" || row.kind === "thinking" || row.kind === "viewed-images") {
++    return true;
++  }
++  if (row.kind !== "work" && row.kind !== "work-live") return false;
++  return row.groupedEntries.every((entry) => {
++    const item = entry.projectedItem?.item;
++    return (
++      entry.questionAnswer === undefined &&
++      entry.sourceActivityKind !== "runtime.error" &&
++      !["error", "system_notice", "notification"].includes(entry.itemType ?? "") &&
++      !(item?.type === "approval_request" && pendingApprovalIds.has(item.requestId))
++    );
++  });
++}
++
++function liveLine(row: MessagesTimelineRow | undefined): NonNullable<WorkingRow["line"]> {
++  if (row?.kind === "work-live") return { entry: row.entry };
++  if (row?.kind === "thinking") return row.label === undefined ? {} : { text: row.label };
++  if (row?.kind === "message") return { text: liveThoughtLine(row.message.text) };
++  return {};
++}
++
++function liveRows(
++  rows: ReadonlyArray<MessagesTimelineRow>,
++  pendingApprovalIds: ReadonlySet<string>,
++): ReadonlyArray<MessagesTimelineRow> {
++  const at = rows.findLastIndex((row) => row.kind === "working");
++  const working = rows[at];
++  if (working?.kind !== "working" || working.compacting) return rows;
++  const after = rows.slice(at + 1);
++  const last = after.findLast((row) => isReply(row) || isStep(row, pendingApprovalIds));
++  const answer =
++    last?.kind === "message" &&
++    (last.message.text.length > REMARK_LENGTH || last.message.text.trim().includes("\n"))
++      ? last
++      : undefined;
++  return [
++    ...rows.slice(0, at),
++    ...after.filter((row) => row === answer || !(isReply(row) || isStep(row, pendingApprovalIds))),
++    { ...working, line: answer ? { answering: true } : liveLine(last) },
++  ];
++}
++
++/** The last step of a turn when it failed, so nothing Claude did afterwards solved it. */
++function unsolvedFailure(entries: ReadonlyArray<TimelineEntry>, runId: string) {
++  const last = entries.findLast(
++    (entry) =>
++      entry.kind === "work" && entry.entry.runId === runId && workLogEntryIsToolLike(entry.entry),
++  );
++  return last?.kind === "work" && workEntryDisplayIndicatesToolFailure(last.entry)
++    ? last
++    : undefined;
++}
++
++/**
++ * t3-extras: the chat with a single line for the work. While Claude works it says the current step
++ * and the time. Afterwards the answer comes first and the time under it opens the steps.
++ */
++export function oneLineRows(
++  rows: ReadonlyArray<MessagesTimelineRow>,
++  entries: ReadonlyArray<TimelineEntry>,
++  pendingApprovalIds: ReadonlySet<string>,
++): MessagesTimelineRow[] {
++  const result: MessagesTimelineRow[] = [];
++  let waiting: MessagesTimelineRow[] = [];
++  const settle = () => {
++    result.push(...waiting);
++    waiting = [];
++  };
++  for (const row of liveRows(rows, pendingApprovalIds)) {
++    const startsTurn = row.kind === "message" && row.message.role === "user";
++    if (startsTurn || row.kind === "turn-fold" || row.kind === "working") settle();
++    if (row.kind !== "turn-fold" || row.expanded) {
++      result.push(row);
++      continue;
++    }
++    const failure = unsolvedFailure(entries, row.runId);
++    if (failure) {
++      waiting.push({
++        kind: "work",
++        id: failure.id,
++        createdAt: failure.createdAt,
++        groupedEntries: [failure.entry],
++        isExpandedToolGroup: false,
++      });
++    }
++    // "Worked for 12s" is only its time here.
++    waiting.push({ ...row, label: row.label.replace(/^Worked for /u, ""), underAnswer: true });
++  }
++  settle();
++  return result;
++}
 diff --git a/apps/web/src/components/chat/threadDetailsNavigation.ts b/apps/web/src/components/chat/threadDetailsNavigation.ts
 new file mode 100644
 index 00000000..cd2a031d
@@ -4781,6 +5157,28 @@ index 11a44f79..b7fbc5c0 100644
    };
  
    // The editor's own document: a thread pop-out is another one.
+diff --git a/apps/web/src/components/settings/SettingsPanels.tsx b/apps/web/src/components/settings/SettingsPanels.tsx
+index 7f736e26..7db145ab 100644
+--- a/apps/web/src/components/settings/SettingsPanels.tsx
++++ b/apps/web/src/components/settings/SettingsPanels.tsx
+@@ -1568,7 +1568,7 @@ export function ChatSettingsPanel() {
+ 
+ const TOOL_CALL_VISIBILITY_LABELS: Record<ToolCallVisibility, string | Msg> = {
+   showAll: msg("Show all"),
+-  hideSuccessful: msg("Hide successful"),
++  hideSuccessful: msg("One line"),
+   hideAll: msg("Hide all"),
+   zen: msg({ context: "tool call visibility" })`Zen`,
+ };
+@@ -1584,7 +1584,7 @@ function ToolCallVisibilityRow() {
+   return (
+     <SettingsRow
+       {...setting("tool-call-visibility")}
+-      description={gt`Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show.`}
++      description={gt`Hide the commands, edits, and searches agents run. One line says only the current step and leaves the time under the answer, which opens the steps. Zen shows only final answers. Approvals, questions, and errors always show.`}
+       resetAction={
+         settings.toolCallVisibility !== DEFAULT_UNIFIED_SETTINGS.toolCallVisibility ? (
+           <SettingResetButton
 diff --git a/apps/web/src/components/settings/SettingsScopeSentence.tsx b/apps/web/src/components/settings/SettingsScopeSentence.tsx
 index e58dc1f0..b73d8a3f 100644
 --- a/apps/web/src/components/settings/SettingsScopeSentence.tsx
@@ -7310,6 +7708,29 @@ index 00000000..e03b3414
 +  if (getClientSettings().notificationMode === "off") {
 +    if ((await Notification.requestPermission()) !== "granted") return;
 +    await updateClientSettings({ notificationMode: "notifications" });
++  }
++  localStorage.setItem(DONE_KEY, "1");
++}
+diff --git a/apps/web/src/lib/oneLineOnce.ts b/apps/web/src/lib/oneLineOnce.ts
+new file mode 100644
+index 00000000..95b79979
+--- /dev/null
++++ b/apps/web/src/lib/oneLineOnce.ts
+@@ -0,0 +1,17 @@
++import {
++  ensureClientSettingsHydrated,
++  getClientSettings,
++  updateClientSettings,
++} from "../hooks/useSettings";
++
++const DONE_KEY = "t3-extras:one-line-turned-on";
++
++/** t3-extras: puts the chat in one line the first time. After that the choice in Settings stands. */
++export async function turnOneLineOnOnce(): Promise<void> {
++  if (localStorage.getItem(DONE_KEY) !== null) return;
++  await ensureClientSettingsHydrated();
++  if (getClientSettings().toolCallVisibility === "showAll") {
++    await updateClientSettings({ toolCallVisibility: "hideSuccessful" });
 +  }
 +  localStorage.setItem(DONE_KEY, "1");
 +}
