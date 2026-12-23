@@ -19,12 +19,4 @@ if [ "$t3" != "$(pin t3)" ]; then
   add "- **T3 Code**: $(pin t3) → [$t3](https://github.com/pingdotgg/t3code/releases/tag/$t3). Do the patches apply? $fits"
 fi
 
-repo_news() { # name, repo
-  local old new
-  old=$(pin "$1"); new=$(gh api "repos/$2/commits/HEAD" -q .sha)
-  [ "$old" = "$new" ] && return 0
-  add "- **$1**: [changes not reviewed yet](https://github.com/$2/compare/$old...$new)"
-}
-repo_news canvas zqkra/preview-canvas
-
 [ "$news" = 0 ] || exit 10

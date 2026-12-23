@@ -45,7 +45,7 @@ if [ -n "${T3_VERSION:-}" ]; then
   PATH="$WORK/src/node_modules/.bin:$PATH" xargs effect-tsgo vp check --no-fmt --no-lint < "$WORK/changed" || fail "the code changed underneath"
 fi
 (cd apps/web && PATH="$WORK/src/node_modules/.bin:$PATH" T3CODE_WEB_SOURCEMAP=0 vp build) || fail "build"
-[ -f apps/web/dist/index.html ] && grep -rqs 'Open in Canvas' apps/web/dist/assets && grep -rqs 'cannot be snoozed right now' apps/web/dist/assets && grep -rqs 't3-extras:close-app-modal' apps/web/dist/assets || fail "incomplete build"
+[ -f apps/web/dist/index.html ] && grep -rqs 'cannot be snoozed right now' apps/web/dist/assets && grep -rqs 't3-extras:close-app-modal' apps/web/dist/assets || fail "incomplete build"
 mkdir -p "$OUT"
 rsync -a --exclude '*.map' --exclude index.html apps/web/dist/ "$OUT/" || fail "copy"
 rsync -a apps/web/dist/index.html "$OUT/index.html" || fail "copy"

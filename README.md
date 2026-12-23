@@ -1,6 +1,6 @@
 # t3-adhd-approach
 
-A custom frontend for [T3 Code](https://github.com/pingdotgg/t3code): the normal interface plus a canvas and a few shortcuts so that jumping between threads costs less. T3 Code itself is not modified.
+A custom frontend for [T3 Code](https://github.com/pingdotgg/t3code): the normal interface with less around it and more shortcuts, so that jumping between threads costs less. T3 Code itself is not modified.
 
 This is an unofficial project. It is not affiliated with or endorsed by T3 Tools, Inc.
 
@@ -8,7 +8,7 @@ This is an unofficial project. It is not affiliated with or endorsed by T3 Tools
 
 | Key | What it does |
 |---|---|
-| Tab | Selects the open thread in the list: arrow keys to move, Enter to open it and write, Delete to settle it, Tab or Esc to go back to the message box. Option+Tab does the same from a terminal |
+| Tab | Selects the open thread in the list: arrow keys to move, up from the first row to the search, Enter to open it and write, Delete to settle it, Tab or Esc to go back to the message box. Option+Tab does the same from a terminal |
 | Option+Space | New thread in this project. With Shift you choose the project |
 | Option+Shift+N | New thread without a project |
 | Ctrl+Space | Settles the thread. It only settles |
@@ -32,7 +32,7 @@ The full list is in **Settings → Shortcuts**, with a search. The chat shows th
 
 A bar marks the open thread and turns into an arrow while you choose another. The details window next to the list is gone.
 
-It also lets you use Option+Space as a shortcut, makes the highlighted row of every menu visible on a black theme and adds [preview-canvas](https://github.com/zqkra/preview-canvas) by [@zqkra](https://github.com/zqkra): live pages and HTML designs side by side.
+It also lets you use Option+Space as a shortcut and makes the highlighted row of every menu visible on a black theme.
 
 ## Install (macOS)
 
@@ -56,15 +56,14 @@ After T3 Code updates, run `git pull && ./build.sh` again. The update button in 
 
 | File | What it is |
 |---|---|
-| `patches/1-canvas.patch` | The canvas, adapted to the reviewed T3 Code version (web only) |
-| `patches/2-atajos.patch` | The shortcuts |
+| `patches/interface.patch` | The changes to T3 Code (web only) |
 | `settings/` | The shortcuts, settings and theme it is used with |
-| `build.sh` | Downloads the T3 Code source for your version, applies the patches and builds |
-| `upstream.json` | The exact versions the patches were reviewed against |
-| `watch.sh` | Reports when the authors publish something newer |
+| `build.sh` | Downloads the T3 Code source for your version, applies the patch and builds |
+| `upstream.json` | The T3 Code version the patch was made for |
+| `watch.sh` | Reports when T3 Code publishes a new version |
 
-New upstream code never comes in on its own: it is reviewed first and then the patches are updated.
+New upstream code never comes in on its own: it is reviewed first and then the patch is updated.
 
 ## Licences
 
-MIT. The licences of T3 Code and preview-canvas are in `licenses/`.
+MIT. The licence of T3 Code is in `licenses/`.
