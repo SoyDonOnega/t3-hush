@@ -418,10 +418,10 @@ index d2a11d3d..07645b39 100644
              button.style.color = isHighlighted
                ? isLeafDestructive
 diff --git a/apps/web/src/index.css b/apps/web/src/index.css
-index ae43e5fc..b6593bc2 100644
+index ae43e5fc..bffba49d 100644
 --- a/apps/web/src/index.css
 +++ b/apps/web/src/index.css
-@@ -2916,3 +2916,98 @@ code {
+@@ -2916,3 +2916,99 @@ code {
  .messages-timeline-scroll:focus-visible {
    outline: none;
  }
@@ -434,9 +434,10 @@ index ae43e5fc..b6593bc2 100644
 +  --menu-highlight: color-mix(in srgb, var(--foreground) 20%, transparent);
 +  --contrast-command-highlight: var(--menu-highlight);
 +}
-+/* t3-extras: the open thread has to stand out in the list. */
-+.dark [data-sidebar-row][aria-current="page"] {
-+  background-color: color-mix(in srgb, var(--foreground) 16%, transparent);
++/* t3-extras: only its side bar marks the open thread, without a filled row. */
++[data-sidebar-row][aria-current="page"]:has([data-row-title]) {
++  background-color: transparent;
++  box-shadow: none;
 +}
 +.dark
 +  :is(

@@ -15,7 +15,7 @@ This is an unofficial project. It is not affiliated with or endorsed by T3 Tools
 
 A bar marks the open thread and turns into an arrow while you choose another. The details window next to the list is gone.
 
-It also lets you use Option+Space as a shortcut, makes the open thread and the highlighted row of every menu visible on a black theme and adds [preview-canvas](https://github.com/zqkra/preview-canvas) by [@zqkra](https://github.com/zqkra): live pages and HTML designs side by side.
+It also lets you use Option+Space as a shortcut, makes the highlighted row of every menu visible on a black theme and adds [preview-canvas](https://github.com/zqkra/preview-canvas) by [@zqkra](https://github.com/zqkra): live pages and HTML designs side by side.
 
 ## Install (macOS)
 
