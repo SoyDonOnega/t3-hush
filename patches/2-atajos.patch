@@ -1,9 +1,12 @@
 diff --git a/apps/web/src/components/AppRouteModal.tsx b/apps/web/src/components/AppRouteModal.tsx
-index dac9676c..149b8160 100644
+index dac9676c..4318c399 100644
 --- a/apps/web/src/components/AppRouteModal.tsx
 +++ b/apps/web/src/components/AppRouteModal.tsx
-@@ -14,7 +14,7 @@ import {
+@@ -12,9 +12,10 @@ import {
+ } from "react";
+ 
  import { getCommandPaletteOpener } from "../commandPaletteStore";
++import { cn } from "../lib/utils";
  import { useNativeTitlebarHeight } from "../lib/windowControlsOverlay";
  import { requestWorkspaceContentFocus, requestWorkspaceFocus } from "../lib/workspaceFocus";
 -import { useCloseAppModal } from "./sidebar/mainAppLocation";
@@ -11,7 +14,20 @@ index dac9676c..149b8160 100644
  import { GlobalVoiceInputIndicator } from "./chat/GlobalVoiceInputIndicator";
  import { Button } from "./ui/button";
  import { DialogBackdrop } from "./ui/dialog";
-@@ -54,6 +54,19 @@ export function AppRouteModal({
+@@ -29,9 +30,12 @@ import { SharedTooltipTrigger } from "./ui/shared-tooltip";
+ export function AppRouteModal({
+   label,
+   actionsRef,
++  compact = false,
+   children,
+ }: {
+   label: string;
++  /** t3-extras: a small window in the middle, with the page behind it still in view. */
++  compact?: boolean;
+   actionsRef?: RefObject<DialogPrimitive.Root.Actions | null>;
+   children: ReactNode;
+ }) {
+@@ -54,6 +58,19 @@ export function AppRouteModal({
    // 1.5rem inset is shorter than the strip.
    const nativeTitlebarHeight = useNativeTitlebarHeight();
    const router = useRouter();
@@ -31,7 +47,7 @@ index dac9676c..149b8160 100644
    // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- popups opened before a keyboard shortcut opened the modal would stay drawn above it
    useEffect(closeOpenPopups, []);
    // Leaving the page without closing (Navigation: Back) unmounts a focused field during a
-@@ -75,7 +88,7 @@ export function AppRouteModal({
+@@ -75,7 +92,7 @@ export function AppRouteModal({
    return (
      <DialogPrimitive.Root
        open={open}
@@ -40,6 +56,18 @@ index dac9676c..149b8160 100644
        // Portaled layers outside this tree (toasts, Clerk, confirm dialogs) are not backdrop presses.
        disablePointerDismissal
        onOpenChange={(nextOpen, eventDetails) => {
+@@ -159,7 +176,10 @@ export function AppRouteModal({
+             aria-label={label}
+             data-slot="dialog-popup"
+             data-app-modal=""
+-            className="relative flex size-full min-h-0 min-w-0 flex-col overflow-hidden bg-background max-sm:pt-(--app-modal-top-inset) max-sm:pb-safe text-foreground outline-none transition-[opacity,scale] duration-150 ease-out [-webkit-app-region:no-drag] data-ending-style:scale-[0.985] data-ending-style:opacity-0 data-starting-style:scale-[0.985] data-starting-style:opacity-0 sm:max-h-[60rem] sm:max-w-[80rem] sm:rounded-2xl sm:border sm:shadow-2xl/40"
++            className={cn(
++              "relative flex size-full min-h-0 min-w-0 flex-col overflow-hidden bg-background max-sm:pt-(--app-modal-top-inset) max-sm:pb-safe text-foreground outline-none transition-[opacity,scale] duration-150 ease-out [-webkit-app-region:no-drag] data-ending-style:scale-[0.985] data-ending-style:opacity-0 data-starting-style:scale-[0.985] data-starting-style:opacity-0 sm:rounded-2xl sm:border sm:shadow-2xl/40",
++              compact ? "sm:max-h-[39rem] sm:max-w-[55rem]" : "sm:max-h-[60rem] sm:max-w-[80rem]",
++            )}
+           >
+             {/* The emptied strip still moves the window, as the titlebar it replaces does. */}
+             <div
 diff --git a/apps/web/src/components/AppSidebarLayout.tsx b/apps/web/src/components/AppSidebarLayout.tsx
 index a1431069..efdb8b7f 100644
 --- a/apps/web/src/components/AppSidebarLayout.tsx
@@ -3814,6 +3842,19 @@ index a9885f8a..70100d73 100644
      if (!(threadKey in byThreadKey)) return byThreadKey;
      const { [threadKey]: _removed, ...rest } = byThreadKey;
      return rest;
+diff --git a/apps/web/src/routes/_chat.settings.tsx b/apps/web/src/routes/_chat.settings.tsx
+index 210ff1cc..ff67bfc9 100644
+--- a/apps/web/src/routes/_chat.settings.tsx
++++ b/apps/web/src/routes/_chat.settings.tsx
+@@ -156,7 +156,7 @@ function SettingsContentLayout() {
+   const [restoreSignal, setRestoreSignal] = useState(0);
+ 
+   return (
+-    <AppRouteModal label={gt`Settings`}>
++    <AppRouteModal label={gt`Settings`} compact>
+       <div className="relative flex min-h-0 flex-1">
+         <SettingsSidebarNav pathname={navPathname} />
+         <div {...contentArea} className="flex min-h-0 min-w-0 flex-1 flex-col">
 diff --git a/apps/web/src/settleAndAdvance.ts b/apps/web/src/settleAndAdvance.ts
 index f529771f..2fff560a 100644
 --- a/apps/web/src/settleAndAdvance.ts
