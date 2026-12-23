@@ -11,8 +11,9 @@ This is an unofficial project. It is not affiliated with or endorsed by T3 Tools
 | Ctrl+Option+Space | Snoozes the open thread or wakes it |
 | Your "settle" key, pressed again | Reopens the thread you just settled by mistake |
 | Cmd+Option+R | Opens and closes the scheduled tasks |
+| Option+Tab | Selects the open thread in the list: arrow keys to move, Enter to open it and write, Option+Tab again to go back |
 
-It also lets you use Option+Space as a shortcut, makes keyboard menus visible on a black theme and adds [preview-canvas](https://github.com/zqkra/preview-canvas) by [@zqkra](https://github.com/zqkra): live pages and HTML designs side by side.
+It also lets you use Option+Space as a shortcut, makes the open thread and the highlighted row of every menu visible on a black theme and adds [preview-canvas](https://github.com/zqkra/preview-canvas) by [@zqkra](https://github.com/zqkra): live pages and HTML designs side by side.
 
 ## Install (macOS)
 

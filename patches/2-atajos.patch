@@ -41,10 +41,23 @@ index dac9676c..149b8160 100644
        disablePointerDismissal
        onOpenChange={(nextOpen, eventDetails) => {
 diff --git a/apps/web/src/components/AppSidebarLayout.tsx b/apps/web/src/components/AppSidebarLayout.tsx
-index a1431069..fb8a30f6 100644
+index a1431069..197ba4d0 100644
 --- a/apps/web/src/components/AppSidebarLayout.tsx
 +++ b/apps/web/src/components/AppSidebarLayout.tsx
-@@ -230,6 +230,9 @@ const MODIFIER_KEYS = new Set(["Alt", "Control", "Meta", "Shift"]);
+@@ -10,7 +10,11 @@ import {
+ } from "react";
+ import { useLocation, useMatches, useRouter, type AnyRouter } from "@tanstack/react-router";
+ 
+-import { moveWorkspaceFocus, workspaceAreaProps } from "../lib/workspaceFocus";
++import {
++  moveWorkspaceFocus,
++  requestWorkspaceContentFocus,
++  workspaceAreaProps,
++} from "../lib/workspaceFocus";
+ import { isCommandPaletteOpen } from "../commandPaletteBus";
+ import { isElectron } from "../env";
+ import {
+@@ -230,6 +234,9 @@ const MODIFIER_KEYS = new Set(["Alt", "Control", "Meta", "Shift"]);
  // A held key undoes once. Module state: undoing an archive navigates, and the
  // hold must survive whatever that re-renders.
  let heldUndoKey: string | null = null;
@@ -54,7 +67,7 @@ index a1431069..fb8a30f6 100644
  
  // Undoes the thread actions in the sidebar's notice. Settings and Usage own
  // mod+z while open. Captured so mod+z reaches it before the composer's own
-@@ -259,7 +262,8 @@ function registerThreadUndoCommands(
+@@ -259,7 +266,8 @@ function registerThreadUndoCommands(
            event,
            appAtomRegistry.get(primaryServerKeybindingsAtom),
            {
@@ -64,7 +77,7 @@ index a1431069..fb8a30f6 100644
              readContext: () => ({
                terminalFocus: isTerminalFocused(),
                previewFocus: isPreviewFocused(),
-@@ -272,6 +276,24 @@ function registerThreadUndoCommands(
+@@ -272,6 +280,24 @@ function registerThreadUndoCommands(
              }),
            },
          );
@@ -89,6 +102,70 @@ index a1431069..fb8a30f6 100644
          if (command !== "thread.undo") {
            if (!MODIFIER_KEYS.has(event.key)) releaseThreadUndoShortcut();
            return false;
+@@ -318,6 +344,40 @@ function registerAppShellCommands(router: AnyRouter, shellElement: Element): ()
+   };
+ }
+ 
++/**
++ * t3-extras: Option+Tab focuses the open thread in the sidebar (or the first one), where the
++ * arrow keys and Enter already work. Pressed again inside the list, it goes back to the message box.
++ */
++function focusSidebarThread(showSidebarFirst: () => void) {
++  const shownList = () =>
++    document.querySelector<HTMLElement>(
++      '[data-workspace-area="sidebar"]:not([data-state="collapsed"] *)',
++    );
++  if (shownList()?.contains(document.activeElement)) {
++    requestWorkspaceContentFocus();
++    return;
++  }
++  if (document.querySelector('[data-sidebar-state="expanded"]') === null) showSidebarFirst();
++  // A hidden sidebar needs a few frames before its rows can take focus.
++  let framesLeft = 60;
++  const focusWhenShown = () => {
++    const rows = shownList()?.querySelectorAll<HTMLElement>(
++      '[data-thread-item] [data-sidebar-row], [data-sidebar-row^="draft:"]',
++    );
++    const shown = Array.from(rows ?? []).filter((candidate) => candidate.checkVisibility());
++    const row = shown.find((candidate) => candidate.ariaCurrent === "page") ?? shown[0];
++    row?.scrollIntoView({ block: "nearest" });
++    row?.focus({ preventScroll: true });
++    // Browsers skip :focus-visible for a focus that a modifier shortcut moves after a click.
++    row?.setAttribute("data-shortcut-focus", "");
++    row?.addEventListener("blur", () => row.removeAttribute("data-shortcut-focus"), { once: true });
++    if (row !== undefined && document.activeElement === row) return;
++    framesLeft -= 1;
++    if (framesLeft > 0) window.requestAnimationFrame(focusWhenShown);
++  };
++  focusWhenShown();
++}
++
+ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
+   const gt = useGT();
+   const router = useRouter();
+@@ -344,6 +404,22 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
+       ) {
+         return;
+       }
++      if (
++        event.code === "Tab" &&
++        event.altKey &&
++        !event.ctrlKey &&
++        !event.metaKey &&
++        !event.shiftKey &&
++        !event.isComposing &&
++        !isCommandPaletteOpen() &&
++        !isModelPickerOpen() &&
++        document.querySelector("[data-app-modal]") === null
++      ) {
++        event.preventDefault();
++        event.stopPropagation();
++        if (!event.repeat) focusSidebarThread(toggleSidebar);
++        return;
++      }
+       if (
+         isRichTextBoldShortcut(event, window.getSelection()) &&
+         event.target instanceof HTMLElement &&
 diff --git a/apps/web/src/components/chat/ChatHeader.tsx b/apps/web/src/components/chat/ChatHeader.tsx
 index 80eb2b4a..fba52dc8 100644
 --- a/apps/web/src/components/chat/ChatHeader.tsx
@@ -173,6 +250,27 @@ index 80eb2b4a..fba52dc8 100644
    const openMenuFromTitle = (event: ReactMouseEvent<HTMLButtonElement>) => {
      if (isTrailingDoubleClick(event.detail)) return;
      const rect = event.currentTarget.getBoundingClientRect();
+diff --git a/apps/web/src/components/sidebar/SidebarThreadRow.tsx b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
+index ed3a4eb7..978685d2 100644
+--- a/apps/web/src/components/sidebar/SidebarThreadRow.tsx
++++ b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
+@@ -172,6 +172,7 @@ import { ActivityShimmerOverlay } from "../chat/TimelineRowParts";
+ import { observeVisibleAnimation } from "~/lib/visibleAnimation";
+ import { useThreadHasUnsentDraft } from "../../composerDraftStore";
+ import { useThreadIntentPrefetch } from "./useThreadIntentPrefetch";
++import { requestWorkspaceContentFocus } from "../../lib/workspaceFocus";
+ 
+ // The fields thread rows show. Provider status pushes refresh `checkedAt`,
+ // status and auth on every provider; leaving those out keeps each
+@@ -1204,6 +1205,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+     if (event.key !== "Enter" && event.key !== " ") return;
+     event.preventDefault();
+     onThreadActivate(threadRef);
++    // t3-extras: the open thread does not open again, so its message box takes focus here.
++    if (event.key === "Enter" && props.isActive) requestWorkspaceContentFocus();
+   };
+   const handleDoubleClick = (event: ReactMouseEvent) => {
+     if (
 diff --git a/apps/web/src/components/sidebar/mainAppLocation.ts b/apps/web/src/components/sidebar/mainAppLocation.ts
 index c66671fc..0f829414 100644
 --- a/apps/web/src/components/sidebar/mainAppLocation.ts
@@ -231,10 +329,10 @@ index d2a11d3d..07645b39 100644
              button.style.color = isHighlighted
                ? isLeafDestructive
 diff --git a/apps/web/src/index.css b/apps/web/src/index.css
-index ae43e5fc..4fe8b594 100644
+index ae43e5fc..9843ff55 100644
 --- a/apps/web/src/index.css
 +++ b/apps/web/src/index.css
-@@ -2916,3 +2916,21 @@ code {
+@@ -2916,3 +2916,28 @@ code {
  .messages-timeline-scroll:focus-visible {
    outline: none;
  }
@@ -247,6 +345,10 @@ index ae43e5fc..4fe8b594 100644
 +  --menu-highlight: color-mix(in srgb, var(--foreground) 20%, transparent);
 +  --contrast-command-highlight: var(--menu-highlight);
 +}
++/* t3-extras: the open thread has to stand out in the list. */
++.dark [data-sidebar-row][aria-current="page"] {
++  background-color: color-mix(in srgb, var(--foreground) 16%, transparent);
++}
 +.dark
 +  :is(
 +    [role="menuitem"],
@@ -256,6 +358,27 @@ index ae43e5fc..4fe8b594 100644
 +  )[data-highlighted]:not([data-slot="command-item"]) {
 +  background-color: var(--menu-highlight);
 +}
++[data-sidebar-row][data-shortcut-focus]:focus {
++  box-shadow: inset 0 0 0 2px var(--contrast-ring);
++}
+diff --git a/apps/web/src/lib/sidebarTree.ts b/apps/web/src/lib/sidebarTree.ts
+index 6440a854..405b1c3c 100644
+--- a/apps/web/src/lib/sidebarTree.ts
++++ b/apps/web/src/lib/sidebarTree.ts
+@@ -95,10 +95,12 @@ export function installSidebarTree(root: HTMLElement) {
+       contextMenuRow = row;
+       return;
+     }
++    // t3-extras: Option may still be down right after Option+Tab focuses the list.
++    const isArrow = event.key === "ArrowDown" || event.key === "ArrowUp";
+     if (
+       event.defaultPrevented ||
+       event.isComposing ||
+-      event.altKey ||
++      (event.altKey && !isArrow) ||
+       event.ctrlKey ||
+       event.metaKey ||
+       event.shiftKey
 diff --git a/apps/web/src/shortcuts/commandPaletteCommands.ts b/apps/web/src/shortcuts/commandPaletteCommands.ts
 index b0ea1c46..ff38948d 100644
 --- a/apps/web/src/shortcuts/commandPaletteCommands.ts
