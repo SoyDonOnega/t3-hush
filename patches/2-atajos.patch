@@ -1796,7 +1796,7 @@ index 00000000..883395e4
 +  );
 +}
 diff --git a/apps/web/src/components/chat/ComposerPrimaryActions.tsx b/apps/web/src/components/chat/ComposerPrimaryActions.tsx
-index 04dca316..7a36d69a 100644
+index 04dca316..f1efbb3e 100644
 --- a/apps/web/src/components/chat/ComposerPrimaryActions.tsx
 +++ b/apps/web/src/components/chat/ComposerPrimaryActions.tsx
 @@ -163,14 +163,12 @@ function useStopPhase(input: {
@@ -1894,7 +1894,7 @@ index 04dca316..7a36d69a 100644
  
 -  const submit = (
 +  // t3-extras: Enter sends, so the button shows only when it does something else.
-+  const submit = !(showResume || isEditingQueuedMessage) ? null : (
++  const submit = !isEditingQueuedMessage ? null : (
      <Tooltip key="submit">
        <TooltipTrigger render={<span className="inline-flex" />}>{sendButton}</TooltipTrigger>
        <TooltipPopup>{submitTooltip}</TooltipPopup>
