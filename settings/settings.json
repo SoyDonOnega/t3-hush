@@ -1,0 +1,9 @@
+{
+  "defaultModelSelection": {
+    "instanceId": "claudeAgent",
+    "model": "claude-sonnet-5-6"
+  },
+  "defaultRuntimeMode": "auto",
+  "idleCompaction": "onReturn",
+  "defaultTheme": "pure-black"
+}

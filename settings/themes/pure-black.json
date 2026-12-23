@@ -1,0 +1,10 @@
+{
+  "name": "Pure Black",
+  "appearance": "dark",
+  "canvas": "#000000",
+  "accent": "#d7d7d7",
+  "colors": {
+    "terminalSelection": "#262626",
+    "error": "#e5484d"
+  }
+}
