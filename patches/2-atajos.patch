@@ -2917,10 +2917,10 @@ index 7d0beb78..bd4f610b 100644
            details.reason === "focus-out"
              ? (details.event as FocusEvent).relatedTarget
 diff --git a/apps/web/src/components/chat/ThreadDetailsControl.tsx b/apps/web/src/components/chat/ThreadDetailsControl.tsx
-index 5b1fd473..f4979c96 100644
+index 5b1fd473..b503a8ff 100644
 --- a/apps/web/src/components/chat/ThreadDetailsControl.tsx
 +++ b/apps/web/src/components/chat/ThreadDetailsControl.tsx
-@@ -32,6 +32,10 @@ const parts = {
+@@ -32,6 +32,11 @@ const parts = {
      THREAD_DETAILS_PANEL_ROW_CLASS,
      "h-auto min-h-8 items-start pt-1.5 pb-0 disabled:opacity-100 sm:h-auto [&>svg]:mt-px",
    ),
@@ -2928,19 +2928,19 @@ index 5b1fd473..f4979c96 100644
 +    THREAD_DETAILS_PANEL_ROW_CLASS,
 +    "h-auto min-h-7 flex-col items-stretch justify-center gap-0.5 py-1.5 ps-9 text-xs font-normal sm:h-auto",
 +  ),
++  group: cn(THREAD_DETAILS_PANEL_ROW_CLASS, "h-7 ps-9 text-xs font-normal sm:h-7"),
    heading: cn(THREAD_DETAILS_PANEL_ROW_CLASS, "border-0 pe-1.5"),
    checks: cn(THREAD_DETAILS_PANEL_META_ACTION_CLASS, "ms-7 min-w-0 border-0 ps-2 font-normal"),
    select: THREAD_DETAILS_PANEL_SELECT_ROW_CLASS,
 diff --git a/apps/web/src/components/chat/ThreadDetailsOutline.tsx b/apps/web/src/components/chat/ThreadDetailsOutline.tsx
 new file mode 100644
-index 00000000..4f583b9d
+index 00000000..380f2c23
 --- /dev/null
 +++ b/apps/web/src/components/chat/ThreadDetailsOutline.tsx
-@@ -0,0 +1,412 @@
+@@ -0,0 +1,494 @@
 +import { useAtomValue } from "@effect/atom-react";
 +import {
 +  dedupeProviderSkillsByName,
-+  resolveProviderSkillSourceKind,
 +  resolveProviderSkillsForCwd,
 +} from "@t3tools/client-runtime/providerSkills";
 +import type { ContextWindowSnapshot } from "@t3tools/client-runtime/state/context-window";
@@ -2981,7 +2981,9 @@ index 00000000..4f583b9d
 +import { serverEnvironment } from "../../state/server";
 +import { ScheduledRelativeLabel } from "../settings/ScheduledRelativeLabel";
 +import { scheduleLabel } from "../settings/scheduledTasksSettings.logic";
++import ChatMarkdown from "../ChatMarkdown";
 +import { ThreadDetailsControl } from "./ThreadDetailsControl";
++import { groupThreadDetailsSkills, SKILLS_SHOWN_AT_ONCE } from "./threadDetailsSkills";
 +
 +const EMPTY_SKILLS: ReadonlyArray<ServerProviderSkill> = [];
 +
@@ -2995,7 +2997,7 @@ index 00000000..4f583b9d
 +  const [open, setOpen] = useState(false);
 +  const Icon = props.icon;
 +  return (
-+    <div>
++    <div data-details-fold>
 +      <ThreadDetailsControl aria-expanded={open} onClick={() => setOpen((value) => !value)}>
 +        <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
 +        <span className="min-w-0 flex-1 truncate">{props.label}</span>
@@ -3019,6 +3021,36 @@ index 00000000..4f583b9d
 +  return <p className="py-1 ps-9 pe-2.5 text-muted-foreground/70">{props.children}</p>;
 +}
 +
++/** A line inside the details that unfolds a part of them. */
++function DetailGroup(props: {
++  readonly label: string;
++  readonly value?: ReactNode;
++  readonly startsOpen: boolean;
++  readonly children: ReactNode;
++}) {
++  const [open, setOpen] = useState(props.startsOpen);
++  return (
++    <div data-details-fold>
++      <ThreadDetailsControl
++        part="group"
++        aria-expanded={open}
++        onClick={() => setOpen((value) => !value)}
++      >
++        <span className="min-w-0 flex-1 truncate">{props.label}</span>
++        <span className="shrink-0 text-2xs text-muted-foreground tabular-nums">{props.value}</span>
++        <ChevronDownIcon
++          aria-hidden
++          className={cn(
++            "size-3 shrink-0 text-muted-foreground/60 transition-transform duration-150 motion-reduce:transition-none",
++            !open && "-rotate-90",
++          )}
++        />
++      </ThreadDetailsControl>
++      {open ? <div className="ps-3 pb-1">{props.children}</div> : null}
++    </div>
++  );
++}
++
 +/** A line of the details that opens something. */
 +function DetailButton(props: {
 +  readonly label: string;
@@ -3037,9 +3069,7 @@ index 00000000..4f583b9d
 +        ) : null}
 +      </span>
 +      {props.description ? (
-+        <span className="line-clamp-2 text-2xs whitespace-normal text-muted-foreground/70">
-+          {props.description}
-+        </span>
++        <span className="truncate text-2xs text-muted-foreground/70">{props.description}</span>
 +      ) : null}
 +    </ThreadDetailsControl>
 +  );
@@ -3171,32 +3201,60 @@ index 00000000..4f583b9d
 +  const skills = dedupeProviderSkillsByName(
 +    provider ? resolveProviderSkillsForCwd(provider, props.cwd) : EMPTY_SKILLS,
 +  ).filter((skill) => skill.enabled && !skill.path.includes("://"));
-+  const isProjects = (skill: ServerProviderSkill) => {
-+    const kind = resolveProviderSkillSourceKind(skill);
-+    return kind === "project" || kind === "repo";
-+  };
-+  const groups = [
-+    { label: gt`From this project`, skills: skills.filter(isProjects) },
-+    { label: gt`Yours`, skills: skills.filter((skill) => !isProjects(skill)) },
-+  ].filter((group) => group.skills.length > 0);
++  const groups = groupThreadDetailsSkills(skills);
++  const isShort = skills.length <= SKILLS_SHOWN_AT_ONCE || groups.length === 1;
++  const row = (skill: ServerProviderSkill, described: boolean) => (
++    <DetailButton
++      key={skill.path}
++      label={skill.name}
++      description={described ? (skill.shortDescription ?? skill.description) : null}
++      onClick={() => props.onOpenFile(skill.path)}
++    />
++  );
 +  return (
 +    <OutlineRow icon={PuzzleIcon} label={gt`Skills`} value={skills.length || null}>
 +      {groups.length === 0 ? <Note>{gt`No skills here.`}</Note> : null}
-+      {groups.map((group) => (
-+        <div key={group.label}>
-+          <p className="pt-1.5 pb-0.5 ps-9 pe-2.5 text-2xs text-muted-foreground/60">
-+            {group.label}
-+          </p>
-+          {group.skills.map((skill) => (
-+            <DetailButton
-+              key={skill.path}
-+              label={skill.name}
-+              description={skill.shortDescription ?? skill.description}
-+              onClick={() => props.onOpenFile(skill.path)}
-+            />
-+          ))}
-+        </div>
-+      ))}
++      {groups.map((group) => {
++        const count =
++          group.skills.length +
++          group.families.reduce((sum, family) => sum + family.skills.length, 0);
++        return (
++          <DetailGroup
++            key={`${group.source}:${group.plugin ?? ""}`}
++            label={
++              group.source === "project"
++                ? gt`From this project`
++                : group.source === "yours"
++                  ? gt`Yours`
++                  : (group.plugin ?? gt`Plugins`)
++            }
++            value={count}
++            startsOpen={isShort}
++          >
++            {group.families.map((family) => (
++              <DetailGroup
++                key={family.name}
++                label={family.name}
++                value={family.skills.length}
++                startsOpen={false}
++              >
++                {family.skills.map((skill) => row(skill, false))}
++              </DetailGroup>
++            ))}
++            {group.families.length > 0 && group.skills.length > 0 ? (
++              <DetailGroup
++                label={gt`Others`}
++                value={group.skills.length}
++                startsOpen={group.skills.length <= SKILLS_SHOWN_AT_ONCE}
++              >
++                {group.skills.map((skill) => row(skill, false))}
++              </DetailGroup>
++            ) : (
++              group.skills.map((skill) => row(skill, count <= SKILLS_SHOWN_AT_ONCE))
++            )}
++          </DetailGroup>
++        );
++      })}
 +    </OutlineRow>
 +  );
 +}
@@ -3273,10 +3331,34 @@ index 00000000..4f583b9d
 +    : null;
 +}
 +
++/** The file itself, to read it here. The arrows scroll it before they go on to the next line. */
++function InstructionText(props: {
++  readonly environmentId: EnvironmentId;
++  readonly cwd: string | null;
++  readonly name: string;
++  readonly contents: string;
++}) {
++  return (
++    <div
++      role="group"
++      aria-label={props.name}
++      tabIndex={0}
++      data-details-text
++      className="mx-1 my-1 max-h-72 overflow-x-hidden overflow-y-auto overscroll-contain rounded-lg border border-foreground/12 px-3 py-2 outline-none focus-visible:border-foreground/40"
++    >
++      <ChatMarkdown
++        text={props.contents.replace(/^---[\s\S]*?\n---\s*/, "")}
++        cwd={props.cwd ?? undefined}
++        environmentId={props.environmentId}
++        className="text-xs leading-relaxed"
++      />
++    </div>
++  );
++}
++
 +function InstructionsRow(props: {
 +  readonly environmentId: EnvironmentId;
 +  readonly cwd: string | null;
-+  readonly onOpenFile: (path: string) => void;
 +}) {
 +  const gt = useGT();
 +  const { environmentId, cwd } = props;
@@ -3296,19 +3378,20 @@ index 00000000..4f583b9d
 +  return (
 +    <OutlineRow icon={FileTextIcon} label={gt`Instructions`} value={files.length || null}>
 +      {files.length === 0 ? <Note>{gt`This project has no instructions.`}</Note> : null}
-+      {files.map((file) => (
-+        <DetailButton
-+          key={file.path}
-+          label={file.name}
-+          value={file.value}
-+          description={file.contents
-+            .replace(/^---[\s\S]*?\n---/, "")
-+            .replace(/[#*`>\s]+/g, " ")
-+            .trim()
-+            .slice(0, 160)}
-+          onClick={() => props.onOpenFile(file.path)}
-+        />
-+      ))}
++      {files.length === 1 && files[0] ? (
++        <InstructionText environmentId={environmentId} cwd={cwd} {...files[0]} />
++      ) : (
++        files.map((file, index) => (
++          <DetailGroup
++            key={file.path}
++            label={file.name}
++            value={file.value}
++            startsOpen={index === 0}
++          >
++            <InstructionText environmentId={environmentId} cwd={cwd} {...file} />
++          </DetailGroup>
++        ))
++      )}
 +    </OutlineRow>
 +  );
 +}
@@ -3332,11 +3415,11 @@ index 00000000..4f583b9d
 +  };
 +  return (
 +    <>
-+      <div className="p-2">
++      <div className="px-2 pt-2 pb-1">
 +        <TasksRow plan={props.taskList} />
 +        <ContextRow usage={props.contextWindow} />
 +      </div>
-+      <div className="border-t border-border/65 p-2">
++      <div className="border-t border-foreground/20 px-2 pt-1 pb-2">
 +        <SkillsRow
 +          environmentId={environmentId}
 +          providerInstanceId={props.providerInstanceId}
@@ -3344,7 +3427,7 @@ index 00000000..4f583b9d
 +          onOpenFile={openFile}
 +        />
 +        <RoutinesRow environmentId={environmentId} projectId={props.projectId} />
-+        <InstructionsRow environmentId={environmentId} cwd={cwd} onOpenFile={openFile} />
++        <InstructionsRow environmentId={environmentId} cwd={cwd} />
 +      </div>
 +    </>
 +  );
@@ -3962,19 +4045,25 @@ index fd453a48..daef4b80 100644
  }
 diff --git a/apps/web/src/components/chat/threadDetailsNavigation.ts b/apps/web/src/components/chat/threadDetailsNavigation.ts
 new file mode 100644
-index 00000000..a390090c
+index 00000000..e38bb59e
 --- /dev/null
 +++ b/apps/web/src/components/chat/threadDetailsNavigation.ts
-@@ -0,0 +1,94 @@
+@@ -0,0 +1,127 @@
 +import type { FocusEvent, KeyboardEvent } from "react";
 +
-+const CONTROLS = 'button:not(:disabled), a[href], [role="button"]:not([aria-disabled="true"])';
++const CONTROLS =
++  'button:not(:disabled), a[href], [role="button"]:not([aria-disabled="true"]), [data-details-text]';
++
++/** A text to read inside the card: one stop for the arrows, whatever links it has. */
++const textOf = (element: Element) => element.closest<HTMLElement>("[data-details-text]");
 +
 +/** The card's controls as the eye sees them: one list per line, from left to right. */
 +function controlRows(card: HTMLElement): HTMLElement[][] {
 +  const rows: { middle: number; controls: HTMLElement[] }[] = [];
 +  for (const control of card.querySelectorAll<HTMLElement>(CONTROLS)) {
 +    const rect = control.getBoundingClientRect();
++    const text = textOf(control);
++    if (text !== null && text !== control) continue;
 +    if (control.tabIndex < 0 || rect.width === 0 || rect.height === 0) continue;
 +    const middle = rect.top + rect.height / 2;
 +    const row = rows.find((candidate) => Math.abs(candidate.middle - middle) < 8);
@@ -3988,6 +4077,17 @@ index 00000000..a390090c
 +        (left, right) => left.getBoundingClientRect().left - right.getBoundingClientRect().left,
 +      ),
 +    );
++}
++
++/** The line that unfolded this one, where Left goes back to. */
++function foldOf(element: Element): HTMLElement | undefined {
++  const own = element.closest("[data-details-fold]");
++  const header = own?.querySelector<HTMLElement>("button");
++  if (header && header !== element) return header;
++  return (
++    own?.parentElement?.closest("[data-details-fold]")?.querySelector<HTMLElement>("button") ??
++    undefined
++  );
 +}
 +
 +const isField = (target: Element) =>
@@ -4006,9 +4106,22 @@ index 00000000..a390090c
 +  const vertical = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
 +  const horizontal = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
 +  if (vertical === 0 && horizontal === 0) return;
++  const text = textOf(target);
++  if (text !== null && vertical !== 0) {
++    const left =
++      vertical === 1 ? text.scrollHeight - text.clientHeight - text.scrollTop : text.scrollTop;
++    if (left > 1) {
++      event.preventDefault();
++      event.stopPropagation();
++      text.scrollIntoView({ block: "nearest" });
++      text.scrollBy({ top: vertical * 56 });
++      return;
++    }
++  }
 +  const rows = controlRows(card);
-+  const row = rows.findIndex((controls) => controls.some((control) => control === target));
-+  const column = rows[row]?.findIndex((control) => control === target) ?? -1;
++  const current = text ?? target;
++  const row = rows.findIndex((controls) => controls.some((control) => control === current));
++  const column = rows[row]?.findIndex((control) => control === current) ?? -1;
 +  // On a line that unfolds, Right opens it and Left closes it.
 +  const unfolds = target.getAttribute("aria-haspopup")
 +    ? null
@@ -4023,7 +4136,9 @@ index 00000000..a390090c
 +  }
 +  const next =
 +    vertical === 0
-+      ? rows[row]?.[column + horizontal]
++      ? horizontal === -1 && column <= 0
++        ? foldOf(current)
++        : rows[row]?.[column + horizontal]
 +      : row === -1
 +        ? rows.at(vertical === 1 ? 0 : -1)?.[0]
 +        : rows[(row + vertical + rows.length) % rows.length]?.[0];
@@ -4049,6 +4164,7 @@ index 00000000..a390090c
 +export function markThreadDetailsRow(event: FocusEvent<HTMLElement>): void {
 +  const target = event.target;
 +  if (!(target instanceof HTMLElement) || !event.currentTarget.contains(target)) return;
++  if (textOf(target) !== null) return;
 +  if (!controlRows(event.currentTarget).some((controls) => controls[0] === target)) return;
 +  target.style.setProperty("--details-row-pad", getComputedStyle(target).paddingInlineStart);
 +  // A line with a description keeps the arrow next to its name.
@@ -4059,6 +4175,80 @@ index 00000000..a390090c
 +export function unmarkThreadDetailsRow(event: FocusEvent<HTMLElement>): void {
 +  if (!(event.target instanceof HTMLElement)) return;
 +  event.target.removeAttribute("data-details-row");
++}
+diff --git a/apps/web/src/components/chat/threadDetailsSkills.ts b/apps/web/src/components/chat/threadDetailsSkills.ts
+new file mode 100644
+index 00000000..0972fd07
+--- /dev/null
++++ b/apps/web/src/components/chat/threadDetailsSkills.ts
+@@ -0,0 +1,68 @@
++import { resolveProviderSkillSourceKind } from "@t3tools/client-runtime/providerSkills";
++import type { ServerProviderSkill } from "@t3tools/contracts";
++
++/** Up to this many skills are listed as they are; more are folded into groups. */
++export const SKILLS_SHOWN_AT_ONCE = 8;
++/** Skills that start with the same word make a group from this many. */
++const FAMILY_SIZE = 3;
++
++export interface SkillGroup {
++  readonly source: "project" | "yours" | "plugin";
++  readonly plugin: string | null;
++  readonly families: ReadonlyArray<{
++    readonly name: string;
++    readonly skills: readonly ServerProviderSkill[];
++  }>;
++  /** The ones outside every family. */
++  readonly skills: readonly ServerProviderSkill[];
++}
++
++const firstWord = (skill: ServerProviderSkill) =>
++  (skill.name.split(":").at(-1) ?? skill.name).split(/[-_.\s]/)[0]?.toLowerCase() ?? "";
++
++function sourceOf(skill: ServerProviderSkill): Pick<SkillGroup, "source" | "plugin"> {
++  const kind = resolveProviderSkillSourceKind(skill);
++  if (kind === "project" || kind === "repo") return { source: "project", plugin: null };
++  // Agents name a plugin's skills «plugin:skill».
++  const at = skill.name.indexOf(":");
++  if (at > 0) return { source: "plugin", plugin: skill.name.slice(0, at) };
++  return { source: kind === "app" ? "plugin" : "yours", plugin: null };
++}
++
++const SOURCE_ORDER = { project: 0, yours: 1, plugin: 2 } as const;
++
++/** t3-extras: skills by where they come from and, where there are many, by their first word. */
++export function groupThreadDetailsSkills(
++  skills: readonly ServerProviderSkill[],
++): readonly SkillGroup[] {
++  const sources = new Map<
++    string,
++    Pick<SkillGroup, "source" | "plugin"> & { readonly skills: ServerProviderSkill[] }
++  >();
++  for (const skill of skills.toSorted((left, right) => left.name.localeCompare(right.name))) {
++    const source = sourceOf(skill);
++    const key = `${source.source}:${source.plugin ?? ""}`;
++    const group = sources.get(key) ?? { ...source, skills: [] };
++    group.skills.push(skill);
++    sources.set(key, group);
++  }
++  return [...sources.values()]
++    .toSorted(
++      (left, right) =>
++        SOURCE_ORDER[left.source] - SOURCE_ORDER[right.source] ||
++        (left.plugin ?? "").localeCompare(right.plugin ?? ""),
++    )
++    .map((group) => {
++      if (group.skills.length <= SKILLS_SHOWN_AT_ONCE) return { ...group, families: [] };
++      const words = new Map<string, ServerProviderSkill[]>();
++      for (const skill of group.skills) {
++        const word = firstWord(skill);
++        words.set(word, [...(words.get(word) ?? []), skill]);
++      }
++      const families = [...words]
++        .filter(([, members]) => members.length >= FAMILY_SIZE)
++        .map(([name, members]) => ({ name, skills: members }));
++      const inFamily = new Set(families.flatMap((family) => family.skills));
++      return { ...group, families, skills: group.skills.filter((skill) => !inFamily.has(skill)) };
++    });
 +}
 diff --git a/apps/web/src/components/chat/useChatShortcuts.ts b/apps/web/src/components/chat/useChatShortcuts.ts
 index 09bb3b3e..eacffe3d 100644
@@ -6009,7 +6199,7 @@ index 67b11e60..6209e5fe 100644
      unsnoozeThread,
      pinThread,
 diff --git a/apps/web/src/index.css b/apps/web/src/index.css
-index ae43e5fc..64837c1f 100644
+index ae43e5fc..0c59375c 100644
 --- a/apps/web/src/index.css
 +++ b/apps/web/src/index.css
 @@ -2376,6 +2376,16 @@ code {
@@ -6029,7 +6219,7 @@ index ae43e5fc..64837c1f 100644
  .chat-markdown strong {
    font-weight: 700;
  }
-@@ -2916,3 +2926,314 @@ code {
+@@ -2916,3 +2926,324 @@ code {
  .messages-timeline-scroll:focus-visible {
    outline: none;
  }
@@ -6337,6 +6527,16 @@ index ae43e5fc..64837c1f 100644
 +    transform-origin: 50% 1px;
 +    translate: none;
 +    rotate: 45deg;
++  }
++}
++
++/* t3-extras: titles sized for the card's narrow text. */
++[data-details-text] :is(h1, h2, h3, h4) {
++  margin-block: 0.75rem 0.25rem;
++  font-size: 0.8125rem;
++  line-height: 1.4;
++  &:first-child {
++    margin-top: 0;
 +  }
 +}
 +
