@@ -2575,6 +2575,370 @@ index b354366c..588fbbcc 100644
        if (settleAndAdvance(activeThreadRef)) return;
        void settleThread(activeThreadRef).then(
          toastThreadActionFailure(messages(msg("Failed to settle thread"))),
+diff --git a/apps/web/src/components/clerk/SignOutUserProfilePage.tsx b/apps/web/src/components/clerk/SignOutUserProfilePage.tsx
+new file mode 100644
+index 00000000..21bbf1a2
+--- /dev/null
++++ b/apps/web/src/components/clerk/SignOutUserProfilePage.tsx
+@@ -0,0 +1,28 @@
++import { useClerk } from "@clerk/react";
++import { T, useGT } from "gt-react";
++import { useState } from "react";
++
++import { Button } from "../ui/button";
++import { ClerkUserProfilePage } from "./ClerkUserProfilePage";
++
++/** t3-extras: the photo's menu held the only sign-out, so the account window has it now. */
++export function SignOutUserProfilePage() {
++  const clerk = useClerk();
++  const gt = useGT();
++  const [busy, setBusy] = useState(false);
++  return (
++    <ClerkUserProfilePage title={gt`Sign out`}>
++      <Button
++        size="sm"
++        variant="outline"
++        disabled={busy}
++        onClick={() => {
++          setBusy(true);
++          void clerk.signOut().finally(() => setBusy(false));
++        }}
++      >
++        <T>Sign out of this device</T>
++      </Button>
++    </ClerkUserProfilePage>
++  );
++}
+diff --git a/apps/web/src/components/clerk/T3ConnectAccountNavRow.tsx b/apps/web/src/components/clerk/T3ConnectAccountNavRow.tsx
+new file mode 100644
+index 00000000..b766929c
+--- /dev/null
++++ b/apps/web/src/components/clerk/T3ConnectAccountNavRow.tsx
+@@ -0,0 +1,27 @@
++import { useAuth } from "@clerk/react";
++import { type ReactNode } from "react";
++
++import { useT3ConnectAccountPage } from "./T3ConnectAccountPages";
++import { useT3ConnectAuthPrompt } from "./useT3ConnectAuthPrompt";
++
++/** t3-extras: opens the account, or the sign-in when there is none, from a row of the settings list. */
++export function T3ConnectAccountNavRow({
++  children,
++}: {
++  children: (open: (() => void) | undefined) => ReactNode;
++}) {
++  const { isLoaded, isSignedIn } = useAuth();
++  const { openAuthPrompt } = useT3ConnectAuthPrompt();
++  const accountPage = useT3ConnectAccountPage();
++  const open = () => {
++    if (accountPage.open) accountPage.open("account");
++    // Before the account loads there is nothing to open; a failed load is retried by the prompt.
++    else if (!isLoaded || !isSignedIn) openAuthPrompt();
++  };
++  return (
++    <>
++      {children(open)}
++      {accountPage.portals}
++    </>
++  );
++}
+diff --git a/apps/web/src/components/clerk/T3ConnectAccountPages.tsx b/apps/web/src/components/clerk/T3ConnectAccountPages.tsx
+index 6258cccf..8903bd66 100644
+--- a/apps/web/src/components/clerk/T3ConnectAccountPages.tsx
++++ b/apps/web/src/components/clerk/T3ConnectAccountPages.tsx
+@@ -1,10 +1,11 @@
+ import { useAuth, useClerk } from "@clerk/react";
+-import { MessageSquareIcon, ServerIcon, SmartphoneIcon } from "lucide-react";
++import { LogOutIcon, MessageSquareIcon, ServerIcon, SmartphoneIcon } from "lucide-react";
+ import { msg, useMessages } from "gt-react";
+ import { type ReactNode, useState } from "react";
+ import { createPortal } from "react-dom";
+ 
+ import { MobileClientsUserProfilePage } from "./MobileClientsUserProfilePage";
++import { SignOutUserProfilePage } from "./SignOutUserProfilePage";
+ import { T3ChatUserProfilePage } from "./T3ChatUserProfilePage";
+ import { T3ConnectUserProfilePage } from "./T3ConnectUserProfilePage";
+ 
+@@ -27,6 +28,12 @@ export const T3_CONNECT_ACCOUNT_PAGES = [
+     icon: <MessageSquareIcon className="size-4" />,
+     content: <T3ChatUserProfilePage />,
+   },
++  {
++    label: msg("Sign out"),
++    url: "sign-out",
++    icon: <LogOutIcon className="size-4" />,
++    content: <SignOutUserProfilePage />,
++  },
+ ] as const;
+ 
+ export type T3ConnectAccountPageUrl = (typeof T3_CONNECT_ACCOUNT_PAGES)[number]["url"];
+@@ -35,7 +42,8 @@ type PortalTargets = Readonly<Record<string, HTMLDivElement | undefined>>;
+ 
+ /** Keep portals rendered while the modal can open; Clerk owns the custom-page DOM nodes. */
+ export function useT3ConnectAccountPage(): {
+-  readonly open: ((page?: T3ConnectAccountPageUrl) => void) | null;
++  /** "account" is Clerk's own first page. */
++  readonly open: ((page?: T3ConnectAccountPageUrl | "account") => void) | null;
+   readonly portals: ReactNode;
+ } {
+   const clerk = useClerk();
+@@ -43,11 +51,11 @@ export function useT3ConnectAccountPage(): {
+   const m = useMessages();
+   const [targets, setTargets] = useState<PortalTargets>({});
+ 
+-  const open = (page: T3ConnectAccountPageUrl = "t3-connect") => {
++  const open = (page: T3ConnectAccountPageUrl | "account" = "t3-connect") => {
+     const setTarget = (key: string, element: HTMLDivElement | undefined) =>
+       setTargets((current) => ({ ...current, [key]: element }));
+     clerk.openUserProfile({
+-      __experimental_startPath: `/${page}`,
++      ...(page === "account" ? {} : { __experimental_startPath: `/${page}` }),
+       customPages: T3_CONNECT_ACCOUNT_PAGES.map((page) => ({
+         label: m(page.label),
+         url: page.url,
+diff --git a/apps/web/src/components/clerk/T3ConnectSidebarSignIn.tsx b/apps/web/src/components/clerk/T3ConnectSidebarSignIn.tsx
+deleted file mode 100644
+index e99eb528..00000000
+--- a/apps/web/src/components/clerk/T3ConnectSidebarSignIn.tsx
++++ /dev/null
+@@ -1,86 +0,0 @@
+-import { UserButton, useAuth } from "@clerk/react";
+-import { T, useMessages } from "gt-react";
+-import { LogInIcon, RotateCwIcon } from "lucide-react";
+-
+-import { hasCloudPublicConfig } from "../../cloud/publicConfig";
+-import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "../ui/sidebar";
+-import { retryClerkLoad, useClerkLoadFailed } from "./clerkLoadFailure";
+-import { T3_CONNECT_ACCOUNT_PAGES } from "./T3ConnectAccountPages";
+-import { useT3ConnectAuthPrompt } from "./useT3ConnectAuthPrompt";
+-
+-export function T3ConnectSidebarSignIn() {
+-  if (!hasCloudPublicConfig()) return null;
+-
+-  return <ConfiguredT3ConnectSidebarSignIn />;
+-}
+-
+-export function T3ConnectSidebarAvatar() {
+-  if (!hasCloudPublicConfig()) return null;
+-
+-  return <ConfiguredT3ConnectSidebarAvatar />;
+-}
+-
+-function ConfiguredT3ConnectSidebarAvatar() {
+-  const { isLoaded, isSignedIn } = useAuth();
+-  const m = useMessages();
+-
+-  if (!isLoaded || !isSignedIn) return null;
+-
+-  return (
+-    <UserButton
+-      appearance={{
+-        elements: {
+-          avatarBox: "size-7",
+-          // Clerk's unlayered trigger reset (padding, radius, background) beats layered utilities.
+-          userButtonTrigger: "mb-1! rounded-lg! p-1! hover:bg-sidebar-row-hover!",
+-        },
+-      }}
+-    >
+-      {T3_CONNECT_ACCOUNT_PAGES.map((page) => (
+-        <UserButton.UserProfilePage
+-          key={page.url}
+-          label={m(page.label)}
+-          labelIcon={page.icon}
+-          url={page.url}
+-        >
+-          {page.content}
+-        </UserButton.UserProfilePage>
+-      ))}
+-    </UserButton>
+-  );
+-}
+-
+-function ConfiguredT3ConnectSidebarSignIn() {
+-  const { isLoaded, isSignedIn } = useAuth();
+-  const loadFailed = useClerkLoadFailed();
+-  const { openAuthPrompt } = useT3ConnectAuthPrompt();
+-
+-  if (loadFailed) {
+-    return (
+-      <SidebarMenu>
+-        <SidebarMenuItem>
+-          <SidebarMenuButton onClick={retryClerkLoad}>
+-            <RotateCwIcon />
+-            <span>
+-              <T>Retry T3 Connect</T>
+-            </span>
+-          </SidebarMenuButton>
+-        </SidebarMenuItem>
+-      </SidebarMenu>
+-    );
+-  }
+-  if (!isLoaded || isSignedIn) return null;
+-
+-  return (
+-    <SidebarMenu>
+-      <SidebarMenuItem>
+-        <SidebarMenuButton onClick={openAuthPrompt}>
+-          <LogInIcon />
+-          <span>
+-            <T>Sign in to T3 Connect</T>
+-          </span>
+-        </SidebarMenuButton>
+-      </SidebarMenuItem>
+-    </SidebarMenu>
+-  );
+-}
+diff --git a/apps/web/src/components/settings/SettingsSidebarNav.tsx b/apps/web/src/components/settings/SettingsSidebarNav.tsx
+index 32158cb5..1e816bf1 100644
+--- a/apps/web/src/components/settings/SettingsSidebarNav.tsx
++++ b/apps/web/src/components/settings/SettingsSidebarNav.tsx
+@@ -1,4 +1,5 @@
+ import {
++  Fragment,
+   lazy,
+   Suspense,
+   useEffect,
+@@ -10,6 +11,7 @@ import {
+ import { flushSync } from "react-dom";
+ import {
+   CircleAlertIcon,
++  CircleUserRoundIcon,
+   ArchiveIcon,
+   FlaskConicalIcon,
+   BotIcon,
+@@ -43,13 +45,12 @@ import { T, useGT, useMessages, part, plural } from "gt-react";
+ 
+ import { mcpFailuresByEnvironmentAtom } from "../../state/presentation";
+ import { useMediaQuery } from "../../hooks/useMediaQuery";
++import { hasCloudPublicConfig } from "../../cloud/publicConfig";
+ import { cn } from "../../lib/utils";
+ import { Button } from "../ui/button";
+-import { Kbd } from "../ui/kbd";
+ import { PickerRowContent } from "../ui/picker-row-content";
+ import {
+   SidebarContent,
+-  SidebarFooter,
+   SidebarGroup,
+   SidebarMenu,
+   SidebarMenuButton,
+@@ -87,17 +88,32 @@ const SnapShotIcon = createLucideIcon("snap-shot", [
+   ["circle", { cx: "12", cy: "12", r: "1.5", key: "lens" }],
+ ]);
+ 
+-const T3ConnectSidebarSignIn = lazy(() =>
+-  import("../clerk/T3ConnectSidebarSignIn").then((module) => ({
+-    default: module.T3ConnectSidebarSignIn,
+-  })),
+-);
+-const T3ConnectSidebarAvatar = lazy(() =>
+-  import("../clerk/T3ConnectSidebarSignIn").then((module) => ({
+-    default: module.T3ConnectSidebarAvatar,
++const T3ConnectAccountNavRow = lazy(() =>
++  import("../clerk/T3ConnectAccountNavRow").then((module) => ({
++    default: module.T3ConnectAccountNavRow,
+   })),
+ );
+ 
++/** t3-extras: the account is one more row of the list, without the photo at its foot. */
++function AccountNavItem({ showLabel }: { showLabel: boolean }) {
++  if (!hasCloudPublicConfig()) return null;
++  const row = (open: (() => void) | undefined) => (
++    <SidebarMenuItem>
++      <SidebarMenuButton data-settings-section="account" onClick={open}>
++        <CircleUserRoundIcon />
++        <span className={cn("truncate", !showLabel && "max-md:sr-only")}>
++          <T>Account</T>
++        </span>
++      </SidebarMenuButton>
++    </SidebarMenuItem>
++  );
++  return (
++    <Suspense fallback={row(undefined)}>
++      <T3ConnectAccountNavRow>{row}</T3ConnectAccountNavRow>
++    </Suspense>
++  );
++}
++
+ const SETTINGS_SECTION_ICONS: Readonly<
+   Record<SettingsPath, ComponentType<{ className?: string }>>
+ > = {
+@@ -383,9 +399,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
+                 >
+                   <XIcon className="size-3" />
+                 </Button>
+-              ) : (
+-                <Kbd>/</Kbd>
+-              )}
++              ) : null}
+             </div>
+             {isSearching && results.length === 0 ? (
+               <p
+@@ -531,26 +545,31 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
+                             const Icon = SETTINGS_SECTION_ICONS[to];
+                             const isActive = activePath === to || activePath.startsWith(`${to}/`);
+                             return (
+-                              <SidebarMenuItem key={to}>
+-                                <SidebarMenuButton
+-                                  data-settings-section={to}
+-                                  aria-current={isActive ? "page" : undefined}
+-                                  isActive={isActive}
+-                                  onPointerEnter={() => preloadSection(to)}
+-                                  onFocus={() => preloadSection(to)}
+-                                  onClick={() => handleSectionClick(to)}
+-                                >
+-                                  <Icon />
+-                                  <span
+-                                    className={cn(
+-                                      "truncate",
+-                                      !compactSearchOpen && "max-md:sr-only",
+-                                    )}
++                              <Fragment key={to}>
++                                <SidebarMenuItem>
++                                  <SidebarMenuButton
++                                    data-settings-section={to}
++                                    aria-current={isActive ? "page" : undefined}
++                                    isActive={isActive}
++                                    onPointerEnter={() => preloadSection(to)}
++                                    onFocus={() => preloadSection(to)}
++                                    onClick={() => handleSectionClick(to)}
+                                   >
+-                                    {m(SETTINGS_NAV_LABELS[to])}
+-                                  </span>
+-                                </SidebarMenuButton>
+-                              </SidebarMenuItem>
++                                    <Icon />
++                                    <span
++                                      className={cn(
++                                        "truncate",
++                                        !compactSearchOpen && "max-md:sr-only",
++                                      )}
++                                    >
++                                      {m(SETTINGS_NAV_LABELS[to])}
++                                    </span>
++                                  </SidebarMenuButton>
++                                </SidebarMenuItem>
++                                {to === "/settings/general" ? (
++                                  <AccountNavItem showLabel={compactSearchOpen} />
++                                ) : null}
++                              </Fragment>
+                             );
+                           })}
+                         </SidebarMenu>
+@@ -563,14 +582,6 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
+           </div>
+         </SidebarGroup>
+       </SidebarContent>
+-      <SidebarFooter className="max-md:hidden">
+-        <Suspense fallback={null}>
+-          <T3ConnectSidebarSignIn />
+-        </Suspense>
+-        <Suspense fallback={null}>
+-          <T3ConnectSidebarAvatar />
+-        </Suspense>
+-      </SidebarFooter>
+     </nav>
+   );
+ }
 diff --git a/apps/web/src/components/sidebar/SidebarChrome.tsx b/apps/web/src/components/sidebar/SidebarChrome.tsx
 index 28c7d064..672229ed 100644
 --- a/apps/web/src/components/sidebar/SidebarChrome.tsx
