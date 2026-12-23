@@ -1796,24 +1796,81 @@ index 00000000..883395e4
 +  );
 +}
 diff --git a/apps/web/src/components/chat/ComposerPrimaryActions.tsx b/apps/web/src/components/chat/ComposerPrimaryActions.tsx
-index 04dca316..4ee783e5 100644
+index 04dca316..7a36d69a 100644
 --- a/apps/web/src/components/chat/ComposerPrimaryActions.tsx
 +++ b/apps/web/src/components/chat/ComposerPrimaryActions.tsx
-@@ -183,9 +183,11 @@ function StopGenerationButton({
+@@ -163,14 +163,12 @@ function useStopPhase(input: {
+ function StopGenerationButton({
+   stopPhase,
+   canOperateThread,
+-  insidePendingAction,
+   stopShortcutLabel,
+   preserveComposerFocusOnPointerDown,
+   onStop,
+ }: {
+   stopPhase: StopPhase;
+   canOperateThread: boolean;
+-  insidePendingAction: boolean;
+   stopShortcutLabel: string | null;
+   preserveComposerFocusOnPointerDown: boolean;
+   onStop: () => void;
+@@ -182,10 +180,9 @@ function StopGenerationButton({
+       render={
          <button
            type="button"
-           className={cn(
+-          className={cn(
 -            "flex shrink-0 cursor-pointer items-center justify-center rounded-full bg-destructive/90 text-white shadow-xs shadow-destructive/24 inset-shadow-control-highlight transition-colors duration-150 hover:bg-destructive active:inset-shadow-control-pressed active:shadow-none disabled:cursor-default disabled:opacity-64 disabled:hover:bg-destructive/90 [&_svg]:pointer-events-none",
 -            insidePendingAction ? "size-8 sm:size-7" : "size-8 sm:h-8 sm:w-8",
-+            // t3-extras: a quiet square at the left, so the model at the right never moves.
-+            "flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors duration-150 hover:text-foreground disabled:cursor-default disabled:opacity-64 [&_svg]:pointer-events-none",
-+            !insidePendingAction && "-order-1 -ms-2",
-           )}
+-          )}
++          // t3-extras: Escape stops the turn, so the button is there for screen readers only.
++          className="sr-only"
 +          data-composer-stop=""
            onPointerDown={preserveComposerFocusOnPointerDown ? preventPointerFocus : undefined}
            disabled={!canOperateThread || isStopDisabled}
            onClick={onStop}
-@@ -416,7 +418,8 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
+@@ -259,7 +256,6 @@ export function CollapsedComposerStopAction({
+       <StopGenerationButton
+         stopPhase={stopPhase}
+         canOperateThread={canOperateThread}
+-        insidePendingAction={false}
+         stopShortcutLabel={stopShortcutLabel}
+         preserveComposerFocusOnPointerDown
+         onStop={() => requestStop(true)}
+@@ -329,12 +325,11 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
+   const isSendDisabled = !canOperateThread || sendDisabledReason !== null;
+   const stageBackdropVariant = useSidebarStageBackdropVariant(environmentIdentificationMode);
+ 
+-  const renderStopGenerationButton = (insidePendingAction: boolean) => (
++  const renderStopGenerationButton = () => (
+     <StopGenerationButton
+       key="interrupt"
+       stopPhase={stopPhase}
+       canOperateThread={canOperateThread}
+-      insidePendingAction={insidePendingAction}
+       stopShortcutLabel={stopShortcutLabel}
+       preserveComposerFocusOnPointerDown={preserveComposerFocusOnPointerDown}
+       onStop={() => requestStop(true)}
+@@ -345,9 +340,7 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
+   const withStopButton = (action: ReactNode) => (
+     <>
+       {action}
+-      {stopPhase === "pending" || stopPhase === "timedOut"
+-        ? renderStopGenerationButton(false)
+-        : null}
++      {stopPhase === "pending" || stopPhase === "timedOut" ? renderStopGenerationButton() : null}
+     </>
+   );
+ 
+@@ -408,7 +401,7 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
+           )}
+         </button>
+         {canInterrupt || stopPhase === "pending" || stopPhase === "timedOut"
+-          ? renderStopGenerationButton(true)
++          ? renderStopGenerationButton()
+           : null}
+       </div>
+     );
+@@ -416,14 +409,15 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
  
    if (
      (canInterrupt || stopPhase === "pending" || stopPhase === "timedOut") &&
@@ -1823,7 +1880,15 @@ index 04dca316..4ee783e5 100644
      !isEditingQueuedMessage &&
      !isSendHeld
    ) {
-@@ -533,7 +536,8 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
+     return (
+       <>
+         {children}
+-        {renderStopGenerationButton(false)}
++        {renderStopGenerationButton()}
+       </>
+     );
+   }
+@@ -533,7 +527,8 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
      </button>
    );
  
@@ -3021,7 +3086,7 @@ index 67b11e60..6209e5fe 100644
      unsnoozeThread,
      pinThread,
 diff --git a/apps/web/src/index.css b/apps/web/src/index.css
-index ae43e5fc..52bef99c 100644
+index ae43e5fc..0663a63f 100644
 --- a/apps/web/src/index.css
 +++ b/apps/web/src/index.css
 @@ -2376,6 +2376,16 @@ code {
@@ -3041,7 +3106,7 @@ index ae43e5fc..52bef99c 100644
  .chat-markdown strong {
    font-weight: 700;
  }
-@@ -2916,3 +2926,187 @@ code {
+@@ -2916,3 +2926,179 @@ code {
  .messages-timeline-scroll:focus-visible {
    outline: none;
  }
@@ -3157,14 +3222,6 @@ index ae43e5fc..52bef99c 100644
 +}
 +[data-slot="composer-host"] {
 +  box-shadow: none;
-+}
-+@keyframes composer-stop-in {
-+  from {
-+    opacity: 0;
-+  }
-+}
-+[data-composer-stop] {
-+  animation: composer-stop-in 300ms 250ms ease-out backwards;
 +}
 +/* Under the heading of a new thread the line would only cut the page in two. */
 +[data-new-thread] [data-chat-composer-main-surface="true"] {
