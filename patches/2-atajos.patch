@@ -2789,7 +2789,7 @@ index e99eb528..00000000
 -  );
 -}
 diff --git a/apps/web/src/components/settings/SettingsSidebarNav.tsx b/apps/web/src/components/settings/SettingsSidebarNav.tsx
-index 32158cb5..1e816bf1 100644
+index 32158cb5..1d9be17c 100644
 --- a/apps/web/src/components/settings/SettingsSidebarNav.tsx
 +++ b/apps/web/src/components/settings/SettingsSidebarNav.tsx
 @@ -1,4 +1,5 @@
@@ -2806,13 +2806,21 @@ index 32158cb5..1e816bf1 100644
    ArchiveIcon,
    FlaskConicalIcon,
    BotIcon,
-@@ -43,13 +45,12 @@ import { T, useGT, useMessages, part, plural } from "gt-react";
+@@ -34,7 +36,6 @@ import {
+   ShieldCheckIcon,
+   SmartphoneIcon,
+   WrenchIcon,
+-  XIcon,
+ } from "lucide-react";
+ import { resolveEventKeys } from "@t3tools/shared/keybindings";
+ import { useLocation, useNavigate } from "@tanstack/react-router";
+@@ -43,13 +44,11 @@ import { T, useGT, useMessages, part, plural } from "gt-react";
  
  import { mcpFailuresByEnvironmentAtom } from "../../state/presentation";
  import { useMediaQuery } from "../../hooks/useMediaQuery";
 +import { hasCloudPublicConfig } from "../../cloud/publicConfig";
  import { cn } from "../../lib/utils";
- import { Button } from "../ui/button";
+-import { Button } from "../ui/button";
 -import { Kbd } from "../ui/kbd";
  import { PickerRowContent } from "../ui/picker-row-content";
  import {
@@ -2821,7 +2829,7 @@ index 32158cb5..1e816bf1 100644
    SidebarGroup,
    SidebarMenu,
    SidebarMenuButton,
-@@ -87,17 +88,32 @@ const SnapShotIcon = createLucideIcon("snap-shot", [
+@@ -87,17 +86,32 @@ const SnapShotIcon = createLucideIcon("snap-shot", [
    ["circle", { cx: "12", cy: "12", r: "1.5", key: "lens" }],
  ]);
  
@@ -2862,18 +2870,31 @@ index 32158cb5..1e816bf1 100644
  const SETTINGS_SECTION_ICONS: Readonly<
    Record<SettingsPath, ComponentType<{ className?: string }>>
  > = {
-@@ -383,9 +399,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
-                 >
-                   <XIcon className="size-3" />
-                 </Button>
+@@ -369,23 +383,6 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
+                 }
+                 className="min-w-0 flex-1"
+               />
+-              {isSearching ? (
+-                <Button
+-                  type="button"
+-                  size="icon-micro"
+-                  variant="ghost-muted"
+-                  className="shrink-0"
+-                  aria-label={gt`Clear settings search`}
+-                  onClick={() => {
+-                    clearSearch();
+-                    searchInputRef.current?.focus();
+-                  }}
+-                >
+-                  <XIcon className="size-3" />
+-                </Button>
 -              ) : (
 -                <Kbd>/</Kbd>
 -              )}
-+              ) : null}
              </div>
              {isSearching && results.length === 0 ? (
                <p
-@@ -531,26 +545,31 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
+@@ -531,26 +528,31 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                              const Icon = SETTINGS_SECTION_ICONS[to];
                              const isActive = activePath === to || activePath.startsWith(`${to}/`);
                              return (
@@ -2924,7 +2945,7 @@ index 32158cb5..1e816bf1 100644
                              );
                            })}
                          </SidebarMenu>
-@@ -563,14 +582,6 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
+@@ -563,14 +565,6 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
            </div>
          </SidebarGroup>
        </SidebarContent>
