@@ -11,7 +11,11 @@ This is an unofficial project. It is not affiliated with or endorsed by T3 Tools
 | Ctrl+Option+Space | Snoozes the open thread or wakes it |
 | Your "settle" key, pressed again | Reopens the thread you just settled by mistake |
 | Cmd+Option+R | Opens and closes the scheduled tasks |
-| Option+Tab | Selects the open thread in the list: arrow keys to move, Enter to open it and write, Tab or Esc to cancel |
+| Tab | Selects the open thread in the list: arrow keys to move, Enter to open it and write, Tab or Esc to go back to the message box. Option+Tab does the same from a terminal |
+| Space | Accepts the suggested prompt when the message box is empty |
+| Cmd+N | Attaches files |
+| Cmd+I | Opens the issues |
+| Cmd+Y | Opens the pull requests |
 
 A bar marks the open thread and turns into an arrow while you choose another. The details window next to the list is gone.
 
