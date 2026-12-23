@@ -2896,6 +2896,829 @@ index 7d0beb78..bd4f610b 100644
          const target =
            details.reason === "focus-out"
              ? (details.event as FocusEvent).relatedTarget
+diff --git a/apps/web/src/components/chat/ThreadDetailsControl.tsx b/apps/web/src/components/chat/ThreadDetailsControl.tsx
+index 5b1fd473..f4979c96 100644
+--- a/apps/web/src/components/chat/ThreadDetailsControl.tsx
++++ b/apps/web/src/components/chat/ThreadDetailsControl.tsx
+@@ -32,6 +32,10 @@ const parts = {
+     THREAD_DETAILS_PANEL_ROW_CLASS,
+     "h-auto min-h-8 items-start pt-1.5 pb-0 disabled:opacity-100 sm:h-auto [&>svg]:mt-px",
+   ),
++  detail: cn(
++    THREAD_DETAILS_PANEL_ROW_CLASS,
++    "h-auto min-h-7 flex-col items-stretch justify-center gap-0.5 py-1.5 ps-9 text-xs font-normal sm:h-auto",
++  ),
+   heading: cn(THREAD_DETAILS_PANEL_ROW_CLASS, "border-0 pe-1.5"),
+   checks: cn(THREAD_DETAILS_PANEL_META_ACTION_CLASS, "ms-7 min-w-0 border-0 ps-2 font-normal"),
+   select: THREAD_DETAILS_PANEL_SELECT_ROW_CLASS,
+diff --git a/apps/web/src/components/chat/ThreadDetailsOutline.tsx b/apps/web/src/components/chat/ThreadDetailsOutline.tsx
+new file mode 100644
+index 00000000..4f583b9d
+--- /dev/null
++++ b/apps/web/src/components/chat/ThreadDetailsOutline.tsx
+@@ -0,0 +1,412 @@
++import { useAtomValue } from "@effect/atom-react";
++import {
++  dedupeProviderSkillsByName,
++  resolveProviderSkillSourceKind,
++  resolveProviderSkillsForCwd,
++} from "@t3tools/client-runtime/providerSkills";
++import type { ContextWindowSnapshot } from "@t3tools/client-runtime/state/context-window";
++import {
++  type EnvironmentId,
++  type ProjectId,
++  type ProviderInstanceId,
++  reportedScheduledRunStatus,
++  type ScopedThreadRef,
++  type ServerProviderSkill,
++} from "@t3tools/contracts";
++import { useNavigate } from "@tanstack/react-router";
++import { useGT, useMessages } from "gt-react";
++import {
++  CheckIcon,
++  ChevronDownIcon,
++  CircleDotIcon,
++  CircleIcon,
++  ClockIcon,
++  FileTextIcon,
++  GaugeIcon,
++  ListChecksIcon,
++  type LucideIcon,
++  PuzzleIcon,
++} from "lucide-react";
++import { type ReactNode, useState } from "react";
++
++import { useClientSettings } from "../../hooks/useSettings";
++import { useFormattingLocale } from "../../i18n/I18nProvider";
++import { formatContextWindowTokens } from "../../lib/contextWindow";
++import { useOwnerWindow } from "../../lib/ownerWindow";
++import { cn } from "../../lib/utils";
++import { requestWorkspaceFocus } from "../../lib/workspaceFocus";
++import { useRightPanelStore } from "../../rightPanelStore";
++import type { TaskListPlan } from "../../session-logic";
++import { projectEnvironment } from "../../state/projects";
++import { useEnvironmentQuery } from "../../state/query";
++import { serverEnvironment } from "../../state/server";
++import { ScheduledRelativeLabel } from "../settings/ScheduledRelativeLabel";
++import { scheduleLabel } from "../settings/scheduledTasksSettings.logic";
++import { ThreadDetailsControl } from "./ThreadDetailsControl";
++
++const EMPTY_SKILLS: ReadonlyArray<ServerProviderSkill> = [];
++
++/** One line of the card. Its details unfold under it. */
++function OutlineRow(props: {
++  readonly icon: LucideIcon;
++  readonly label: string;
++  readonly value: ReactNode;
++  readonly children: ReactNode;
++}) {
++  const [open, setOpen] = useState(false);
++  const Icon = props.icon;
++  return (
++    <div>
++      <ThreadDetailsControl aria-expanded={open} onClick={() => setOpen((value) => !value)}>
++        <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
++        <span className="min-w-0 flex-1 truncate">{props.label}</span>
++        <span className="flex shrink-0 items-center gap-2 text-xs font-normal text-muted-foreground tabular-nums">
++          {props.value}
++        </span>
++        <ChevronDownIcon
++          aria-hidden
++          className={cn(
++            "size-3.5 shrink-0 text-muted-foreground/60 transition-transform duration-150 motion-reduce:transition-none",
++            !open && "-rotate-90",
++          )}
++        />
++      </ThreadDetailsControl>
++      {open ? <div className="pt-0.5 pb-2 text-xs">{props.children}</div> : null}
++    </div>
++  );
++}
++
++function Note(props: { readonly children: ReactNode }) {
++  return <p className="py-1 ps-9 pe-2.5 text-muted-foreground/70">{props.children}</p>;
++}
++
++/** A line of the details that opens something. */
++function DetailButton(props: {
++  readonly label: string;
++  readonly value?: ReactNode;
++  readonly description?: ReactNode;
++  readonly onClick: () => void;
++}) {
++  return (
++    <ThreadDetailsControl part="detail" onClick={props.onClick}>
++      <span className="flex min-w-0 items-baseline gap-2">
++        <span className="min-w-0 flex-1 truncate">{props.label}</span>
++        {props.value ? (
++          <span className="shrink-0 text-2xs text-muted-foreground tabular-nums">
++            {props.value}
++          </span>
++        ) : null}
++      </span>
++      {props.description ? (
++        <span className="line-clamp-2 text-2xs whitespace-normal text-muted-foreground/70">
++          {props.description}
++        </span>
++      ) : null}
++    </ThreadDetailsControl>
++  );
++}
++
++function TasksRow({ plan }: { readonly plan: TaskListPlan | null }) {
++  const gt = useGT();
++  const steps = plan?.steps ?? [];
++  const done = steps.filter((step) => step.status === "completed").length;
++  return (
++    <OutlineRow
++      icon={ListChecksIcon}
++      label={gt`Tasks`}
++      value={steps.length > 0 ? `${done}/${steps.length}` : null}
++    >
++      {steps.length === 0 ? (
++        <Note>{gt`No tasks in this thread yet.`}</Note>
++      ) : (
++        <ul>
++          {steps.map((step) => (
++            <li key={step.id} className="flex min-w-0 items-start gap-2 py-1 ps-9 pe-2.5">
++              <span
++                className={cn(
++                  "flex h-4 shrink-0 items-center [&>svg]:size-3.5",
++                  step.status === "running" ? "text-foreground" : "text-muted-foreground/50",
++                )}
++              >
++                {step.status === "completed" ? (
++                  <CheckIcon aria-label={gt`Completed`} />
++                ) : step.status === "running" ? (
++                  <CircleDotIcon aria-label={gt`Running`} />
++                ) : (
++                  <CircleIcon aria-label={gt`Pending`} />
++                )}
++              </span>
++              <span
++                className={cn(
++                  "min-w-0 flex-1 wrap-anywhere",
++                  step.status === "completed"
++                    ? "text-muted-foreground/60"
++                    : step.status === "running"
++                      ? "text-foreground"
++                      : "text-muted-foreground",
++                )}
++              >
++                {step.text}
++              </span>
++            </li>
++          ))}
++        </ul>
++      )}
++    </OutlineRow>
++  );
++}
++
++function ContextRow({ usage }: { readonly usage: ContextWindowSnapshot | null }) {
++  const gt = useGT();
++  const locale = useFormattingLocale();
++  const max = usage?.maxTokens != null && usage.maxTokens > 0 ? usage.maxTokens : null;
++  const percent =
++    usage && max !== null && usage.usedPercentage !== null
++      ? Math.round(Math.max(0, Math.min(100, usage.usedPercentage)))
++      : null;
++  const tokens = (value: number) => formatContextWindowTokens(value, locale);
++  const lines: ReadonlyArray<readonly [string, number | null | undefined]> = usage
++    ? [
++        [gt`In use`, usage.usedTokens],
++        [gt`Free`, max === null ? null : Math.max(0, max - usage.usedTokens)],
++        [gt`Total`, max],
++        [gt`Summarizes itself at`, usage.autoCompactThreshold],
++        [gt`Input`, usage.inputTokens],
++        [gt`Input from cache`, usage.cachedInputTokens],
++        [gt`Output`, usage.outputTokens],
++      ]
++    : [];
++  return (
++    <OutlineRow
++      icon={GaugeIcon}
++      label={gt`Context`}
++      value={
++        percent !== null ? (
++          <>
++            <span
++              aria-hidden
++              className="h-[3px] w-14 overflow-hidden rounded-full bg-foreground/15"
++            >
++              <span
++                className={cn(
++                  "block h-full rounded-full",
++                  percent >= 90 ? "bg-error" : percent >= 80 ? "bg-warning" : "bg-foreground/70",
++                )}
++                style={{ width: `${percent}%` }}
++              />
++            </span>
++            {percent}%
++          </>
++        ) : usage ? (
++          tokens(usage.usedTokens)
++        ) : null
++      }
++    >
++      {usage === null ? (
++        <Note>{gt`Nothing used yet.`}</Note>
++      ) : (
++        <dl>
++          {lines.map(([label, value]) =>
++            value == null || value <= 0 ? null : (
++              <div key={label} className="flex justify-between gap-3 py-1 ps-9 pe-2.5">
++                <dt className="text-muted-foreground">{label}</dt>
++                <dd className="text-foreground/80 tabular-nums">{tokens(value)}</dd>
++              </div>
++            ),
++          )}
++        </dl>
++      )}
++    </OutlineRow>
++  );
++}
++
++function SkillsRow(props: {
++  readonly environmentId: EnvironmentId;
++  readonly providerInstanceId: ProviderInstanceId | null;
++  readonly cwd: string | null;
++  readonly onOpenFile: (path: string) => void;
++}) {
++  const gt = useGT();
++  const providers = useAtomValue(serverEnvironment.providersValueAtom(props.environmentId));
++  const provider = providers?.find((entry) => entry.instanceId === props.providerInstanceId);
++  const skills = dedupeProviderSkillsByName(
++    provider ? resolveProviderSkillsForCwd(provider, props.cwd) : EMPTY_SKILLS,
++  ).filter((skill) => skill.enabled && !skill.path.includes("://"));
++  const isProjects = (skill: ServerProviderSkill) => {
++    const kind = resolveProviderSkillSourceKind(skill);
++    return kind === "project" || kind === "repo";
++  };
++  const groups = [
++    { label: gt`From this project`, skills: skills.filter(isProjects) },
++    { label: gt`Yours`, skills: skills.filter((skill) => !isProjects(skill)) },
++  ].filter((group) => group.skills.length > 0);
++  return (
++    <OutlineRow icon={PuzzleIcon} label={gt`Skills`} value={skills.length || null}>
++      {groups.length === 0 ? <Note>{gt`No skills here.`}</Note> : null}
++      {groups.map((group) => (
++        <div key={group.label}>
++          <p className="pt-1.5 pb-0.5 ps-9 pe-2.5 text-2xs text-muted-foreground/60">
++            {group.label}
++          </p>
++          {group.skills.map((skill) => (
++            <DetailButton
++              key={skill.path}
++              label={skill.name}
++              description={skill.shortDescription ?? skill.description}
++              onClick={() => props.onOpenFile(skill.path)}
++            />
++          ))}
++        </div>
++      ))}
++    </OutlineRow>
++  );
++}
++
++function RoutinesRow(props: {
++  readonly environmentId: EnvironmentId;
++  readonly projectId: ProjectId;
++}) {
++  const gt = useGT();
++  const m = useMessages();
++  const navigate = useNavigate();
++  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
++  const query = useEnvironmentQuery(
++    serverEnvironment.scheduledTasksLive({ environmentId: props.environmentId, input: {} }),
++    m,
++  );
++  const routines = (query.data?.tasks ?? []).filter((task) => task.projectId === props.projectId);
++  const open = (taskId?: (typeof routines)[number]["id"]) =>
++    void navigate({
++      to: "/settings/scheduled-tasks",
++      search: { environmentId: props.environmentId, ...(taskId ? { taskId } : {}) },
++    });
++  return (
++    <OutlineRow icon={ClockIcon} label={gt`Routines`} value={routines.length || null}>
++      {query.error !== null ? (
++        <Note>{query.error}</Note>
++      ) : routines.length === 0 ? (
++        <Note>{gt`No routines in this project.`}</Note>
++      ) : null}
++      {routines.map((routine) => (
++        <DetailButton
++          key={routine.id}
++          label={routine.title}
++          value={
++            !routine.enabled ? (
++              gt`Paused`
++            ) : routine.nextRunAt !== null ? (
++              <ScheduledRelativeLabel value={routine.nextRunAt} />
++            ) : null
++          }
++          description={
++            <>
++              {scheduleLabel(
++                routine.schedule,
++                timestampFormat,
++                query.data?.timeZone,
++                routine.nextRunAt,
++                m,
++              )}
++              {reportedScheduledRunStatus(routine) === "failed" ? (
++                <span className="text-error-foreground"> · {gt`Last run failed`}</span>
++              ) : null}
++            </>
++          }
++          onClick={() => open(routine.id)}
++        />
++      ))}
++      <DetailButton label={gt`Manage routines`} onClick={() => open()} />
++    </OutlineRow>
++  );
++}
++
++function useInstructionFile(environmentId: EnvironmentId, cwd: string | null, path: string) {
++  const { data } = useEnvironmentQuery(
++    cwd === null
++      ? null
++      : projectEnvironment.readFile({
++          environmentId,
++          input: { cwd, relativePath: path, allowMissing: true },
++        }),
++  );
++  return data !== null && data.exists !== false && data.contents.trim() !== ""
++    ? { path: data.relativePath, contents: data.contents }
++    : null;
++}
++
++function InstructionsRow(props: {
++  readonly environmentId: EnvironmentId;
++  readonly cwd: string | null;
++  readonly onOpenFile: (path: string) => void;
++}) {
++  const gt = useGT();
++  const { environmentId, cwd } = props;
++  const main = useInstructionFile(environmentId, cwd, "CLAUDE.md");
++  const nested = useInstructionFile(environmentId, cwd, ".claude/CLAUDE.md");
++  const local = useInstructionFile(environmentId, cwd, "CLAUDE.local.md");
++  const agents = useInstructionFile(environmentId, cwd, "AGENTS.md");
++  const personal = useInstructionFile(environmentId, cwd, "~/.claude/CLAUDE.md");
++  const files = [
++    { name: "CLAUDE.md", file: main },
++    { name: ".claude/CLAUDE.md", file: nested },
++    { name: "CLAUDE.local.md", file: local },
++    // Often a link to CLAUDE.md, or the other way round.
++    { name: "AGENTS.md", file: agents?.contents === main?.contents ? null : agents },
++    { name: "CLAUDE.md", value: gt`Yours`, file: personal },
++  ].flatMap(({ file, ...rest }) => (file ? [{ ...rest, ...file }] : []));
++  return (
++    <OutlineRow icon={FileTextIcon} label={gt`Instructions`} value={files.length || null}>
++      {files.length === 0 ? <Note>{gt`This project has no instructions.`}</Note> : null}
++      {files.map((file) => (
++        <DetailButton
++          key={file.path}
++          label={file.name}
++          value={file.value}
++          description={file.contents
++            .replace(/^---[\s\S]*?\n---/, "")
++            .replace(/[#*`>\s]+/g, " ")
++            .trim()
++            .slice(0, 160)}
++          onClick={() => props.onOpenFile(file.path)}
++        />
++      ))}
++    </OutlineRow>
++  );
++}
++
++/** What this thread is doing and what its project has, each on a line that unfolds. */
++export function ThreadDetailsOutline(props: {
++  readonly threadRef: ScopedThreadRef;
++  readonly projectId: ProjectId;
++  readonly cwd: string | null;
++  readonly providerInstanceId: ProviderInstanceId | null;
++  readonly contextWindow: ContextWindowSnapshot | null;
++  readonly taskList: TaskListPlan | null;
++}) {
++  const { threadRef, cwd } = props;
++  const { environmentId } = threadRef;
++  const doc = useOwnerWindow().document;
++  const openFile = (path: string) => {
++    useRightPanelStore.getState().openFile(threadRef, path);
++    // The page itself, so the arrows scroll it; it can take a moment to load.
++    requestWorkspaceFocus({ area: "panel", selector: "[data-file-content-focus]" }, doc);
++  };
++  return (
++    <>
++      <div className="p-2">
++        <TasksRow plan={props.taskList} />
++        <ContextRow usage={props.contextWindow} />
++      </div>
++      <div className="border-t border-border/65 p-2">
++        <SkillsRow
++          environmentId={environmentId}
++          providerInstanceId={props.providerInstanceId}
++          cwd={cwd}
++          onOpenFile={openFile}
++        />
++        <RoutinesRow environmentId={environmentId} projectId={props.projectId} />
++        <InstructionsRow environmentId={environmentId} cwd={cwd} onOpenFile={openFile} />
++      </div>
++    </>
++  );
++}
+diff --git a/apps/web/src/components/chat/ThreadDetailsPanel.tsx b/apps/web/src/components/chat/ThreadDetailsPanel.tsx
+index d26e4a1b..b2f3df75 100644
+--- a/apps/web/src/components/chat/ThreadDetailsPanel.tsx
++++ b/apps/web/src/components/chat/ThreadDetailsPanel.tsx
+@@ -6,58 +6,16 @@ import type {
+   ResolvedKeybindingsConfig,
+   ThreadId,
+ } from "@t3tools/contracts";
+-
+-import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+-import { isScratchProject } from "@t3tools/client-runtime/state/projects";
++import type { ComponentProps } from "react";
+ 
+ import type { ComposerThreadTarget, DraftId } from "../../composerDraftStore";
+-import { useT3ProjectFileState } from "../../hooks/useT3ProjectFileScripts";
+-import { type EnvMode, type EnvironmentOption } from "../BranchToolbar.logic";
+-import { BranchToolbar } from "../BranchToolbar";
+-import GitActionsControl from "../GitActionsControl";
+-import ProjectScriptsControl, { type ProjectScriptActionResult } from "../ProjectScriptsControl";
+-import { T } from "gt-react";
+-import { useState, type ComponentProps, type ReactNode } from "react";
+-import { ThreadDetailsCard } from "./ThreadDetailsCard";
+-import { OpenInPicker } from "./OpenInPicker";
+-import { ThreadDetailsMachineLoad } from "./ThreadDetailsMachineLoad";
+-import { ThreadAutomationsPanel } from "./ThreadAutomationsPanel";
+-import { ThreadRelationshipsPanel } from "./ThreadRelationshipsControl";
+-import { ThreadRepositorySections } from "./ThreadRepositorySections";
+-import { ThreadServersPanel } from "./ThreadServersPanel";
+-import {
+-  ThreadDetailsContext,
+-  ThreadDetailsUsage,
+-  type ThreadDetailsUsageInput,
+-} from "./ThreadDetailsUsage";
+-import { ThreadDetailsTasks } from "./ThreadDetailsTasks";
+ import type { TaskListPlan } from "../../session-logic";
+-import { ThreadDetailsItemsMenuItems } from "./ThreadDetailsItemsMenu";
+-import {
+-  resolveThreadDetailsOrder,
+-  resolveThreadDetailsVisibility,
+-  THREAD_DETAILS_ITEMS,
+-  type ThreadDetailsBlockId,
+-} from "./threadDetailsItems";
+-import { ThreadDetailsBlocks } from "./ThreadDetailsBlocks";
+-import { useAtomValue } from "@effect/atom-react";
+-import { Atom } from "effect/reactivity";
+-import { useClientSettings } from "../../hooks/useSettings";
+-import { useProject } from "../../state/entities";
+-import { serverEnvironment } from "../../state/server";
+-import { filesystemEnvironment } from "../../state/filesystem";
+-import { useEnvironmentQuery } from "../../state/query";
+-import { ThreadDetailsThreadIssueRows } from "./ThreadDetailsIssueRows";
+-import { ThreadDetailsThreadPrRows } from "./ThreadDetailsPrRows";
+-import { shortcutLabelForCommand } from "../../keybindings";
+-import { cn } from "../../lib/utils";
+-import { SlidersHorizontalIcon } from "lucide-react";
+-import { ThreadDetailsControl } from "./ThreadDetailsControl";
+-import {
+-  THREAD_DETAILS_PANEL_ICON_CLASS,
+-  THREAD_DETAILS_PANEL_LABEL_CLASS,
+-} from "./threadDetailsPanelStyles";
+-import { Menu, MenuPopup } from "../ui/menu";
++import type { EnvMode, EnvironmentOption } from "../BranchToolbar.logic";
++import type ProjectScriptsControl from "../ProjectScriptsControl";
++import type { ProjectScriptActionResult } from "../ProjectScriptsControl";
++import { ThreadDetailsCard } from "./ThreadDetailsCard";
++import { ThreadDetailsOutline } from "./ThreadDetailsOutline";
++import type { ThreadDetailsUsageInput } from "./ThreadDetailsUsage";
+ 
+ interface ThreadDetailsPanelProps extends Pick<
+   ComponentProps<typeof ThreadDetailsCard>,
+@@ -106,304 +64,27 @@ interface ThreadDetailsPanelProps extends Pick<
+   taskList: TaskListPlan | null;
+ }
+ 
+-const scratchWorkspaceRootAtomFamily = Atom.family((environmentId: EnvironmentId) =>
+-  Atom.make((get): string | null | undefined => {
+-    const config = get(serverEnvironment.configValueAtom(environmentId));
+-    return config == null ? undefined : (config.scratchWorkspaceRoot ?? null);
+-  }).pipe(Atom.withLabel(`web-scratch-workspace-root:${environmentId}`)),
+-);
+-
++/** t3-extras: the card lists five things that unfold; T3's own blocks are not shown. */
+ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
+-  const visible = useClientSettings(resolveThreadDetailsVisibility);
+-  const order = useClientSettings(resolveThreadDetailsOrder);
+-  const [menuPosition, setMenuPosition] = useState<{ x: number; y: number } | null>(null);
+-  const t3File = useT3ProjectFileState(
+-    props.environmentId,
+-    props.activeProjectScripts && visible.scripts ? props.gitCwd : null,
+-  );
+-  const activeThreadRef = { environmentId: props.environmentId, threadId: props.threadId };
+-  const project = useProject(scopeProjectRef(props.environmentId, props.projectId));
+-  const scratchWorkspaceRoot = useAtomValue(scratchWorkspaceRootAtomFamily(props.environmentId));
+-  const tracksFolders = (project?.trackedFolders?.length ?? 0) > 0;
+-  // A worktree thread reaches tracked repositories only through its own task folder.
+-  const taskFolderQuery = useEnvironmentQuery(
+-    // Asked whatever the project tracks now: a thread keeps its task folder when that changes.
+-    props.isServerThread && props.worktreePath !== null
+-      ? filesystemEnvironment.taskFolder({
+-          environmentId: props.environmentId,
+-          input: { worktreePath: props.worktreePath },
+-        })
+-      : null,
+-  );
+-  const taskFolder = taskFolderQuery.data?.taskFolder ?? null;
+-  // A task folder's plain project directory can sit inside someone else's repository.
+-  const folderIsRepo = props.isGitRepo && taskFolder?.projectIsWorktree !== false;
+-  // A No project thread's folder sits inside the shared scratch root, so it must never get git.
+-  // Until the config and project load, a No project thread looks like any other folder.
+-  const offersGit =
+-    props.gitCwd !== null &&
+-    scratchWorkspaceRoot !== undefined &&
+-    project !== null &&
+-    !isScratchProject(project, scratchWorkspaceRoot);
+-  const branchToolbarProps = {
+-    showGitControls: folderIsRepo,
+-    environmentId: props.environmentId,
+-    threadId: props.threadId,
+-    projectId: props.projectId,
+-    worktreePath: props.worktreePath,
+-    isServerThread: props.isServerThread,
+-    ...(props.draftId ? { draftId: props.draftId } : {}),
+-    onEnvModeChange: props.onEnvModeChange,
+-    startFromOrigin: props.startFromOrigin,
+-    onStartFromOriginChange: props.onStartFromOriginChange,
+-    envMode: props.envMode,
+-    ...(props.activeThreadBranchOverride !== undefined
+-      ? { activeThreadBranchOverride: props.activeThreadBranchOverride }
+-      : {}),
+-    ...(props.onActiveThreadBranchOverrideChange
+-      ? { onActiveThreadBranchOverrideChange: props.onActiveThreadBranchOverrideChange }
+-      : {}),
+-    envLocked: props.envLocked,
+-    machineLocked: props.machineLocked ?? props.envLocked,
+-    forceNewWorktree: props.forceNewWorktree ?? false,
+-    onComposerFocusRequest: props.onComposerFocusRequest,
+-    composerTarget: props.composerDraftTarget,
+-    ...(props.onCheckoutPullRequestRequest
+-      ? { onCheckoutPullRequestRequest: props.onCheckoutPullRequestRequest }
+-      : {}),
+-  };
+-
++  const threadRef = { environmentId: props.environmentId, threadId: props.threadId };
+   return (
+     <ThreadDetailsCard
+-      threadRef={{ environmentId: props.environmentId, threadId: props.threadId }}
++      threadRef={threadRef}
+       anchor={props.anchor}
+       handle={props.handle}
+-      contentKey={`${order.join()}:${THREAD_DETAILS_ITEMS.filter((item) => visible[item.id])
+-        .map((item) => item.id)
+-        .join()}`}
+-      onContextMenu={(event) => {
+-        // Popups the card opens bubble here through React; they, fields, links, and selected text
+-        // keep their own menus.
+-        const target = event.target;
+-        const selection = event.currentTarget.ownerDocument.getSelection();
+-        if (
+-          !(target instanceof Element) ||
+-          !event.currentTarget.contains(target) ||
+-          target.closest("input, textarea, [contenteditable], a[href]") ||
+-          (selection &&
+-            !selection.isCollapsed &&
+-            (event.currentTarget.contains(selection.anchorNode) ||
+-              event.currentTarget.contains(selection.focusNode)))
+-        )
+-          return;
+-        event.preventDefault();
+-        setMenuPosition({ x: event.clientX, y: event.clientY });
+-      }}
++      contentKey="outline"
+     >
+-      {(density) => {
+-        // Section flags follow the rows that will render, so no empty section steals the divider rule.
+-        const show = {
+-          environment: density === "full" && visible.environment,
+-          workspace: density === "full" && visible.workspace,
+-          openIn: density !== "essential" && visible.openIn && props.showOpenInPicker,
+-          scripts: visible.scripts && props.activeProjectScripts !== undefined,
+-          branch: offersGit && folderIsRepo && visible.branch,
+-          // Without a branch selector, linked pull requests and issues still need somewhere to show.
+-          pullRequests: !(offersGit && folderIsRepo) && visible.branch,
+-          // A plain folder that tracks repositories is not asked to become one itself.
+-          git:
+-            offersGit &&
+-            props.activeProjectName !== undefined &&
+-            (folderIsRepo || (!tracksFolders && taskFolder === null)) &&
+-            (visible.gitActions || (visible.changes && folderIsRepo)),
+-          // Also for a project that tracks nothing: a thread can change a submodule.
+-          repositories: offersGit && density !== "essential" && visible.repositories,
+-        };
+-        const runContextProps = {
+-          layout: "panel",
+-          availableEnvironments: props.availableEnvironments,
+-          ...(props.onEnvironmentChange ? { onEnvironmentChange: props.onEnvironmentChange } : {}),
+-          autoEnvironmentLabel: props.autoEnvironmentLabel,
+-          onAutoEnvironment: props.onAutoEnvironment,
+-          ...branchToolbarProps,
+-          // Workspace modes follow the composer's rule, not this folder's own status.
+-          showGitControls: props.offersWorkspaceModes,
+-        } satisfies ComponentProps<typeof BranchToolbar>;
+-        const blocks: Record<ThreadDetailsBlockId, ReactNode> = {
+-          environment: show.environment ? (
+-            <BranchToolbar
+-              {...runContextProps}
+-              panelSection="machine"
+-              badgeWorkspaceMode={!show.workspace}
+-            />
+-          ) : null,
+-          workspace: show.workspace ? (
+-            <BranchToolbar
+-              {...runContextProps}
+-              panelSection="workspace"
+-              machineRowHidden={!show.environment}
+-            />
+-          ) : null,
+-          openIn: show.openIn ? (
+-            <OpenInPicker
+-              openFavoriteEditorShortcutLabel={shortcutLabelForCommand(
+-                props.keybindings,
+-                "editor.openFavorite",
+-              )}
+-              environmentId={props.environmentId}
+-              availableEditors={props.availableEditors}
+-              openInCwd={props.gitCwd}
+-              enableShortcut={props.openInShortcutEnabled}
+-              displayMode="panel"
+-            />
+-          ) : null,
+-          scripts:
+-            show.scripts && props.activeProjectScripts ? (
+-              <ProjectScriptsControl
+-                environmentId={props.environmentId}
+-                displayMode="panel"
+-                scripts={props.activeProjectScripts}
+-                fileScripts={t3File.scripts}
+-                onActionsMenuOpen={t3File.refresh}
+-                preferredScriptId={props.preferredScriptId}
+-                onRunScript={props.onRunProjectScript}
+-                onAddScript={props.onAddProjectScript}
+-                onUpdateScript={props.onUpdateProjectScript}
+-                onDeleteScript={props.onDeleteProjectScript}
+-              />
+-            ) : null,
+-          branch:
+-            show.branch || show.pullRequests ? (
+-              <>
+-                {show.branch ? (
+-                  <BranchToolbar layout="panel" panelSection="branch" {...branchToolbarProps} />
+-                ) : null}
+-                {show.pullRequests ? (
+-                  <>
+-                    <ThreadDetailsThreadPrRows
+-                      threadRef={activeThreadRef}
+-                      project={project}
+-                      composerTarget={props.composerDraftTarget}
+-                    />
+-                    <ThreadDetailsThreadIssueRows threadRef={activeThreadRef} />
+-                  </>
+-                ) : null}
+-              </>
+-            ) : null,
+-          git:
+-            show.git && props.gitCwd ? (
+-              <GitActionsControl
+-                compact={density !== "full"}
+-                showActions={visible.gitActions}
+-                showChanges={visible.changes}
+-                gitCwd={props.gitCwd}
+-                name={props.activeProjectName ?? ""}
+-                workspaceMutationId={props.workspaceMutationId}
+-                activeThreadRef={activeThreadRef}
+-                {...(props.draftId ? { draftId: props.draftId } : {})}
+-                {...(props.onOpenChanges ? { onOpenChanges: props.onOpenChanges } : {})}
+-              />
+-            ) : null,
+-          repositories: show.repositories ? (
+-            <ThreadRepositorySections
+-              environmentId={props.environmentId}
+-              threadId={props.threadId}
+-              projectId={props.projectId}
+-              isServerThread={props.isServerThread}
+-              threadCwd={props.gitCwd}
+-              taskFolder={taskFolder}
+-              reachesTracked={props.worktreePath === null ? tracksFolders : taskFolder !== null}
+-              onTaskFolderChange={taskFolderQuery.refresh}
+-              explainsEmpty={!folderIsRepo}
+-              showActions={visible.gitActions}
+-            />
+-          ) : null,
+-          servers:
+-            density === "full" && !props.draftId && visible.servers ? (
+-              <ThreadServersPanel environmentId={props.environmentId} threadId={props.threadId} />
+-            ) : null,
+-          automations:
+-            density === "full" && !props.draftId && visible.automations ? (
+-              <ThreadAutomationsPanel
+-                environmentId={props.environmentId}
+-                threadId={props.threadId}
+-              />
+-            ) : null,
+-          relationships:
+-            density === "full" && !props.draftId && (visible.lineage || visible.sideChats) ? (
+-              <ThreadRelationshipsPanel
+-                environmentId={props.environmentId}
+-                threadId={props.threadId}
+-                showLineage={visible.lineage}
+-                showSideChats={visible.sideChats}
+-              />
+-            ) : null,
+-          tasks:
+-            visible.tasks && props.taskList ? (
+-              <ThreadDetailsTasks plan={props.taskList} compact={density !== "full"} />
+-            ) : null,
+-          usage: visible.usage ? (
+-            <ThreadDetailsUsage
+-              {...props.usage}
+-              environmentId={props.environmentId}
+-              cwd={props.gitCwd}
+-            />
+-          ) : null,
+-          context:
+-            visible.context && props.usage.contextWindow ? (
+-              <ThreadDetailsContext usage={props.usage.contextWindow} />
+-            ) : null,
+-          machineLoad: visible.machineLoad ? (
+-            <ThreadDetailsMachineLoad environmentId={props.environmentId} />
+-          ) : null,
+-        };
+-        return (
+-          <>
+-            <div className="group/details-items">
+-              <ThreadDetailsBlocks order={order} blocks={blocks} density={density} />
+-
+-              {/* Shown only when no section above has content, so an emptied card can be refilled. */}
+-              <div className="p-2 group-has-[[data-thread-details-block]:not(:empty)]/details-items:hidden">
+-                <ThreadDetailsControl
+-                  size="xs"
+-                  variant="ghost"
+-                  part="row"
+-                  panel
+-                  onClick={(event) => {
+-                    const rect = event.currentTarget.getBoundingClientRect();
+-                    setMenuPosition({ x: rect.left, y: rect.bottom });
+-                  }}
+-                >
+-                  <SlidersHorizontalIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />
+-                  <span className={cn("ml-0.5", THREAD_DETAILS_PANEL_LABEL_CLASS)}>
+-                    <T>Choose what to show</T>
+-                  </span>
+-                </ThreadDetailsControl>
+-              </div>
+-            </div>
+-
+-            <Menu
+-              open={menuPosition !== null}
+-              onOpenChange={(open) => !open && setMenuPosition(null)}
+-            >
+-              <MenuPopup
+-                anchor={
+-                  menuPosition
+-                    ? {
+-                        getBoundingClientRect: () =>
+-                          new DOMRect(menuPosition.x, menuPosition.y, 0, 0),
+-                      }
+-                    : undefined
+-                }
+-                align="start"
+-                side="bottom"
+-              >
+-                <ThreadDetailsItemsMenuItems />
+-              </MenuPopup>
+-            </Menu>
+-          </>
+-        );
+-      }}
++      {() => (
++        <ThreadDetailsOutline
++          key={props.threadId}
++          threadRef={threadRef}
++          projectId={props.projectId}
++          cwd={props.gitCwd}
++          providerInstanceId={props.usage.providerInstanceId}
++          contextWindow={props.usage.contextWindow}
++          taskList={props.taskList}
++        />
++      )}
+     </ThreadDetailsCard>
+   );
+ }
 diff --git a/apps/web/src/components/chat/TimelineAssistantRows.tsx b/apps/web/src/components/chat/TimelineAssistantRows.tsx
 index 83285b43..97dd4967 100644
 --- a/apps/web/src/components/chat/TimelineAssistantRows.tsx
@@ -3119,10 +3942,10 @@ index fd453a48..daef4b80 100644
  }
 diff --git a/apps/web/src/components/chat/threadDetailsNavigation.ts b/apps/web/src/components/chat/threadDetailsNavigation.ts
 new file mode 100644
-index 00000000..075b8ba8
+index 00000000..a390090c
 --- /dev/null
 +++ b/apps/web/src/components/chat/threadDetailsNavigation.ts
-@@ -0,0 +1,68 @@
+@@ -0,0 +1,94 @@
 +import type { FocusEvent, KeyboardEvent } from "react";
 +
 +const CONTROLS = 'button:not(:disabled), a[href], [role="button"]:not([aria-disabled="true"])';
@@ -3166,6 +3989,18 @@ index 00000000..075b8ba8
 +  const rows = controlRows(card);
 +  const row = rows.findIndex((controls) => controls.some((control) => control === target));
 +  const column = rows[row]?.findIndex((control) => control === target) ?? -1;
++  // On a line that unfolds, Right opens it and Left closes it.
++  const unfolds = target.getAttribute("aria-haspopup")
++    ? null
++    : target.getAttribute("aria-expanded");
++  if (target instanceof HTMLElement && unfolds === (horizontal === 1 ? "false" : "true")) {
++    if (horizontal !== 0) {
++      event.preventDefault();
++      event.stopPropagation();
++      target.click();
++      return;
++    }
++  }
 +  const next =
 +    vertical === 0
 +      ? rows[row]?.[column + horizontal]
@@ -3174,6 +4009,18 @@ index 00000000..075b8ba8
 +        : rows[(row + vertical + rows.length) % rows.length]?.[0];
 +  event.preventDefault();
 +  event.stopPropagation();
++  // Text between two lines can be taller than the card: scroll through it before moving on.
++  const view = card.querySelector<HTMLElement>('[data-slot="scroll-area-viewport"]');
++  if (view && next && vertical !== 0) {
++    const from = target.getBoundingClientRect();
++    const to = next.getBoundingClientRect();
++    const frame = view.getBoundingClientRect();
++    const beyond = vertical === 1 ? to.bottom - frame.bottom : frame.top - to.top;
++    if (beyond > 96 && (to.top - from.top) * vertical > 0) {
++      view.scrollBy({ top: vertical * 96 });
++      return;
++    }
++  }
 +  next?.focus({ preventScroll: true });
 +  next?.scrollIntoView({ block: "nearest" });
 +}
@@ -3184,6 +4031,8 @@ index 00000000..075b8ba8
 +  if (!(target instanceof HTMLElement) || !event.currentTarget.contains(target)) return;
 +  if (!controlRows(event.currentTarget).some((controls) => controls[0] === target)) return;
 +  target.style.setProperty("--details-row-pad", getComputedStyle(target).paddingInlineStart);
++  // A line with a description keeps the arrow next to its name.
++  target.style.setProperty("--details-row-mid", target.offsetHeight > 36 ? "0.875rem" : "50%");
 +  target.setAttribute("data-details-row", "");
 +}
 +
@@ -3191,6 +4040,42 @@ index 00000000..075b8ba8
 +  if (!(event.target instanceof HTMLElement)) return;
 +  event.target.removeAttribute("data-details-row");
 +}
+diff --git a/apps/web/src/components/chat/useChatShortcuts.ts b/apps/web/src/components/chat/useChatShortcuts.ts
+index 09bb3b3e..eacffe3d 100644
+--- a/apps/web/src/components/chat/useChatShortcuts.ts
++++ b/apps/web/src/components/chat/useChatShortcuts.ts
+@@ -1,4 +1,5 @@
+ import type { KeybindingCommand, ResolvedKeybindingsConfig } from "@t3tools/contracts";
++import { requestWorkspaceContentFocus } from "../../lib/workspaceFocus";
+ import { normalizeThreadSearchQuery } from "@t3tools/shared/String";
+ import { useEffect, useEffectEvent, useRef } from "react";
+ import { isCommandPaletteOpen } from "../../commandPaletteBus";
+@@ -308,10 +309,22 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
+       return;
+     }
+     const owner = eventDocument(event);
+-    if (!pendingStops.current.delete(event) || owner.querySelector(ESCAPE_LAYER_SELECTOR)) return;
+-    const run = input.commands["thread.stop"];
++    const stops = pendingStops.current.delete(event);
++    if (owner.querySelector(ESCAPE_LAYER_SELECTOR)) return;
++    const run = stops ? input.commands["thread.stop"] : undefined;
+     const terminalFocusOwner = getTerminalFocusOwner(owner);
+-    if (!run || run({ event, terminalFocusOwner }) === false) return;
++    if (!run || run({ event, terminalFocusOwner }) === false) {
++      // t3-extras: with nothing focused, or from an open file, Escape goes back to writing.
++      if (
++        embedded ||
++        !(event.target instanceof Element) ||
++        (event.target !== owner.body && !event.target.closest('[data-workspace-area="panel"]'))
++      )
++        return;
++      requestWorkspaceContentFocus(owner);
++      event.preventDefault();
++      return;
++    }
+     popupOwners.delete(owner);
+     event.preventDefault();
+     event.stopPropagation();
 diff --git a/apps/web/src/components/chat/useComposerSelection.ts b/apps/web/src/components/chat/useComposerSelection.ts
 index e8e9749a..b1d0d2a9 100644
 --- a/apps/web/src/components/chat/useComposerSelection.ts
@@ -3582,6 +4467,38 @@ index e99eb528..00000000
 -    </SidebarMenu>
 -  );
 -}
+diff --git a/apps/web/src/components/files/FilePreviewPanel.tsx b/apps/web/src/components/files/FilePreviewPanel.tsx
+index 22fd9273..8277ade1 100644
+--- a/apps/web/src/components/files/FilePreviewPanel.tsx
++++ b/apps/web/src/components/files/FilePreviewPanel.tsx
+@@ -1604,7 +1604,8 @@ function FilePreviewPanelContent({
+   });
+   const [renderMarkdownPreferred, setRenderMarkdownPreferred] = useLocalStorage(
+     RENDER_MARKDOWN_STORAGE_KEY,
+-    false,
++    // t3-extras: notes, skills and instructions open laid out; the button shows the source.
++    true,
+     Schema.Boolean,
+   );
+   const [renderBrowserFilePreferred, setRenderBrowserFilePreferred] = useLocalStorage(
+diff --git a/apps/web/src/components/files/fileEditorDismissal.ts b/apps/web/src/components/files/fileEditorDismissal.ts
+index 11a44f79..b7fbc5c0 100644
+--- a/apps/web/src/components/files/fileEditorDismissal.ts
++++ b/apps/web/src/components/files/fileEditorDismissal.ts
+@@ -1,3 +1,4 @@
++import { requestWorkspaceContentFocus } from "../../lib/workspaceFocus";
+ interface FileEditorDismissalOptions {
+   root: HTMLElement;
+   editor: {
+@@ -62,6 +63,8 @@ export function installFileEditorDismissal({
+     if (event.isComposing || event.keyCode === 229) return;
+     event.preventDefault();
+     dismissFileEditorInteraction({ root, editor, onDismiss });
++    // t3-extras: Escape always ends in the message box.
++    requestWorkspaceContentFocus(root.ownerDocument);
+   };
+ 
+   // The editor's own document: a thread pop-out is another one.
 diff --git a/apps/web/src/components/settings/SettingsSidebarNav.tsx b/apps/web/src/components/settings/SettingsSidebarNav.tsx
 index 32158cb5..0652716e 100644
 --- a/apps/web/src/components/settings/SettingsSidebarNav.tsx
@@ -4740,7 +5657,7 @@ index 67b11e60..6209e5fe 100644
      unsnoozeThread,
      pinThread,
 diff --git a/apps/web/src/index.css b/apps/web/src/index.css
-index ae43e5fc..d9a64f99 100644
+index ae43e5fc..77f59690 100644
 --- a/apps/web/src/index.css
 +++ b/apps/web/src/index.css
 @@ -2376,6 +2376,16 @@ code {
@@ -4760,7 +5677,7 @@ index ae43e5fc..d9a64f99 100644
  .chat-markdown strong {
    font-weight: 700;
  }
-@@ -2916,3 +2926,302 @@ code {
+@@ -2916,3 +2926,307 @@ code {
  .messages-timeline-scroll:focus-visible {
    outline: none;
  }
@@ -5042,7 +5959,7 @@ index ae43e5fc..d9a64f99 100644
 +  &::after {
 +    content: "";
 +    position: absolute;
-+    left: 14px;
++    left: calc(var(--details-row-pad, 0.625rem) + 4px);
 +    width: 2px;
 +    min-width: 0;
 +    height: 8px;
@@ -5052,16 +5969,21 @@ index ae43e5fc..d9a64f99 100644
 +  }
 +  &::before {
 +    top: auto;
-+    bottom: calc(50% - 1px);
++    bottom: calc(100% - var(--details-row-mid, 50%) - 1px);
 +    transform-origin: 50% calc(100% - 1px);
 +    rotate: -45deg;
 +  }
 +  &::after {
-+    top: calc(50% - 1px);
++    top: calc(var(--details-row-mid, 50%) - 1px);
 +    transform-origin: 50% 1px;
 +    translate: none;
 +    rotate: 45deg;
 +  }
++}
++
++/* t3-extras: a file opened from the card takes the keys without a frame around it. */
++[data-file-content-focus][data-workspace-keyboard-focus]:focus {
++  outline: none;
 +}
 diff --git a/apps/web/src/lib/closedDrafts.ts b/apps/web/src/lib/closedDrafts.ts
 new file mode 100644
