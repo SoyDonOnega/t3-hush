@@ -8,14 +8,27 @@ This is an unofficial project. It is not affiliated with or endorsed by T3 Tools
 
 | Key | What it does |
 |---|---|
+| Tab | Selects the open thread in the list: arrow keys to move, Enter to open it and write, Delete to settle it, Tab or Esc to go back to the message box. Option+Tab does the same from a terminal |
+| Option+Space | New thread in this project. With Shift you choose the project |
+| Option+Shift+N | New thread without a project |
+| Ctrl+Space | Settles the thread. It only settles |
+| Ctrl+Z | Reopens the last thread you settled. Press it again to go further back |
 | Ctrl+Option+Space | Snoozes the open thread or wakes it |
-| Ctrl+Z | Reopens the last thread you settled. Press it again to go further back. The settle key only settles |
-| Cmd+Option+R | Opens and closes the scheduled tasks |
-| Tab | Selects the open thread in the list: arrow keys to move, Enter to open it and write, Tab or Esc to go back to the message box. Option+Tab does the same from a terminal |
+| Cmd+E | Searches the threads |
+| Cmd+J | Filters the threads |
 | Space | Accepts the suggested prompt when the message box is empty |
 | Cmd+N | Attaches files |
+| Cmd+M | Chooses the model and the effort |
 | Cmd+I | Opens the issues |
 | Cmd+Y | Opens the pull requests |
+| Cmd+U | Opens the usage |
+| Cmd+Option+R | Opens and closes the scheduled tasks |
+| Cmd+Shift+L | Sidebar |
+| Cmd+Shift+P | Right panel |
+| Cmd+Shift+B | Tasks, context, skills and instructions |
+| Cmd+Shift+. | Terminal |
+
+The full list is in **Settings → Shortcuts**, with a search. The chat shows the work in one line, and the time under each answer opens the steps.
 
 A bar marks the open thread and turns into an arrow while you choose another. The details window next to the list is gone.
 
@@ -33,7 +46,7 @@ cd t3-adhd-approach
 
 Then in T3 Code choose **View → Use Custom Frontend…**, paste the full path of the `web` folder and choose **Trust and Use**. To go back, choose **View → Restore Bundled Frontend**.
 
-After T3 Code updates, run `git pull && ./build.sh` again.
+After T3 Code updates, run `git pull && ./build.sh` again. The update button in the sidebar is hidden, because a new version can stop fitting this interface: T3 Code still updates from **Settings → About**.
 
 ## The shortcuts and settings
 
