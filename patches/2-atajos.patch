@@ -1,3 +1,23 @@
+diff --git a/apps/web/src/appInit.tsx b/apps/web/src/appInit.tsx
+index 186152d2..f08d2ee1 100644
+--- a/apps/web/src/appInit.tsx
++++ b/apps/web/src/appInit.tsx
+@@ -62,6 +62,7 @@ import { environmentProjects } from "./state/projects";
+ import { primaryRelayTracingAllowedAtom, primaryServerConfigAtom } from "./state/server";
+ import { environmentShell } from "./state/shell";
+ import { startWorkspaceFocus } from "./lib/workspaceFocus";
++import { turnNotificationsOnOnce } from "./lib/notificationsOnce";
+ import { startI18n, whenLocaleReady } from "./i18n/runtime";
+ import { guardDomAgainstPageTranslation } from "./lib/pageTranslationGuard";
+ import { registerOpenFavoriteEditorCommand } from "./components/chat/OpenInPickerShortcut";
+@@ -292,6 +293,7 @@ export function startAppServices(): AppRouter {
+   void whenLocaleReady().then(() => startDocumentTitle(router));
+   startKeybindingsUpdateToasts();
+   startThreadNotifications(appAtomRegistry, router);
++  void turnNotificationsOnOnce();
+   startHostEnvironmentLookup();
+   appAtomRegistry.subscribe(primaryRelayTracingAllowedAtom, setServerRelayTelemetry, {
+     immediate: true,
 diff --git a/apps/web/src/components/AppRouteModal.tsx b/apps/web/src/components/AppRouteModal.tsx
 index dac9676c..4318c399 100644
 --- a/apps/web/src/components/AppRouteModal.tsx
@@ -4761,8 +4781,20 @@ index 11a44f79..b7fbc5c0 100644
    };
  
    // The editor's own document: a thread pop-out is another one.
+diff --git a/apps/web/src/components/settings/SettingsScopeSentence.tsx b/apps/web/src/components/settings/SettingsScopeSentence.tsx
+index e58dc1f0..b73d8a3f 100644
+--- a/apps/web/src/components/settings/SettingsScopeSentence.tsx
++++ b/apps/web/src/components/settings/SettingsScopeSentence.tsx
+@@ -66,6 +66,7 @@ export const SETTINGS_DEVICE_ONLY_PATHS: ReadonlySet<string> = new Set([
+   "/settings/appearance",
+   "/settings/chat",
+   "/settings/diffs",
++  "/settings/shortcuts",
+   "/settings/snap-shot",
+   "/settings/connections",
+   // Access picks its environment on the page itself.
 diff --git a/apps/web/src/components/settings/SettingsSidebarNav.tsx b/apps/web/src/components/settings/SettingsSidebarNav.tsx
-index 32158cb5..0652716e 100644
+index 32158cb5..c150ca0c 100644
 --- a/apps/web/src/components/settings/SettingsSidebarNav.tsx
 +++ b/apps/web/src/components/settings/SettingsSidebarNav.tsx
 @@ -1,4 +1,5 @@
@@ -4779,7 +4811,15 @@ index 32158cb5..0652716e 100644
    ArchiveIcon,
    FlaskConicalIcon,
    BotIcon,
-@@ -34,7 +36,6 @@ import {
+@@ -24,6 +26,7 @@ import {
+   MessageSquareTextIcon,
+   MessagesSquareIcon,
+   PanelsTopLeftIcon,
++  CommandIcon,
+   KeyboardIcon,
+   KeyRoundIcon,
+   MicIcon,
+@@ -34,7 +37,6 @@ import {
    ShieldCheckIcon,
    SmartphoneIcon,
    WrenchIcon,
@@ -4787,7 +4827,7 @@ index 32158cb5..0652716e 100644
  } from "lucide-react";
  import { resolveEventKeys } from "@t3tools/shared/keybindings";
  import { useLocation, useNavigate } from "@tanstack/react-router";
-@@ -43,13 +44,11 @@ import { T, useGT, useMessages, part, plural } from "gt-react";
+@@ -43,13 +45,11 @@ import { T, useGT, useMessages, part, plural } from "gt-react";
  
  import { mcpFailuresByEnvironmentAtom } from "../../state/presentation";
  import { useMediaQuery } from "../../hooks/useMediaQuery";
@@ -4802,7 +4842,7 @@ index 32158cb5..0652716e 100644
    SidebarGroup,
    SidebarMenu,
    SidebarMenuButton,
-@@ -72,7 +71,10 @@ import {
+@@ -72,7 +72,10 @@ import {
    useHasMcpGatewayEnvironment,
    useHasSecretProvidersEnvironment,
  } from "./useAvailableSettingsSearchItems";
@@ -4814,7 +4854,7 @@ index 32158cb5..0652716e 100644
  import { workspaceAreaProps } from "../../lib/workspaceFocus";
  
  const SnapShotIcon = createLucideIcon("snap-shot", [
-@@ -87,17 +89,32 @@ const SnapShotIcon = createLucideIcon("snap-shot", [
+@@ -87,17 +90,32 @@ const SnapShotIcon = createLucideIcon("snap-shot", [
    ["circle", { cx: "12", cy: "12", r: "1.5", key: "lens" }],
  ]);
  
@@ -4855,7 +4895,15 @@ index 32158cb5..0652716e 100644
  const SETTINGS_SECTION_ICONS: Readonly<
    Record<SettingsPath, ComponentType<{ className?: string }>>
  > = {
-@@ -261,6 +278,11 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
+@@ -109,6 +127,7 @@ const SETTINGS_SECTION_ICONS: Readonly<
+   "/settings/diffs": FileDiffIcon,
+   "/settings/projects": PanelsTopLeftIcon,
+   "/settings/keybindings": KeyboardIcon,
++  "/settings/shortcuts": CommandIcon,
+   "/settings/snap-shot": SnapShotIcon,
+   "/settings/providers": BotIcon,
+   "/settings/tools": PlugIcon,
+@@ -261,6 +280,11 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
        clearSearch();
        return;
      }
@@ -4867,7 +4915,7 @@ index 32158cb5..0652716e 100644
      if (results.length === 0) return;
      if (event.key === "ArrowDown") {
        event.preventDefault();
-@@ -369,23 +391,6 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
+@@ -369,23 +393,6 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                  }
                  className="min-w-0 flex-1"
                />
@@ -4891,7 +4939,7 @@ index 32158cb5..0652716e 100644
              </div>
              {isSearching && results.length === 0 ? (
                <p
-@@ -531,26 +536,31 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
+@@ -531,26 +538,31 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                              const Icon = SETTINGS_SECTION_ICONS[to];
                              const isActive = activePath === to || activePath.startsWith(`${to}/`);
                              return (
@@ -4942,7 +4990,7 @@ index 32158cb5..0652716e 100644
                              );
                            })}
                          </SidebarMenu>
-@@ -563,14 +573,6 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
+@@ -563,14 +575,6 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
            </div>
          </SidebarGroup>
        </SidebarContent>
@@ -4957,6 +5005,250 @@ index 32158cb5..0652716e 100644
      </nav>
    );
  }
+diff --git a/apps/web/src/components/settings/ShortcutsSettings.tsx b/apps/web/src/components/settings/ShortcutsSettings.tsx
+new file mode 100644
+index 00000000..77391365
+--- /dev/null
++++ b/apps/web/src/components/settings/ShortcutsSettings.tsx
+@@ -0,0 +1,114 @@
++import { useAtomValue } from "@effect/atom-react";
++import { useGT, useMessages } from "gt-react";
++import { SearchIcon } from "lucide-react";
++import { type KeyboardEvent, useState } from "react";
++
++import { shortcutLabelForCommand } from "../../keybindings";
++import { primaryServerKeybindingsAtom } from "../../state/server";
++import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
++import { Kbd } from "../ui/kbd";
++import { OWN_SHORTCUTS } from "./ownShortcuts";
++import { SettingsPageContainer, SettingsSection } from "./settingsLayout";
++import { useSearchableSetting } from "./settingsSearch";
++
++/** Accents and capitals do not matter in a search. */
++const plain = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
++
++/** t3-extras: every shortcut on one page. The arrows go through it without leaving the search. */
++export function ShortcutsSettingsPanel() {
++  const gt = useGT();
++  const m = useMessages();
++  const searchableSetting = useSearchableSetting();
++  const keybindings = useAtomValue(primaryServerKeybindingsAtom);
++  const [query, setQuery] = useState("");
++  const [current, setCurrent] = useState(0);
++  const wanted = plain(query.trim());
++  const groups = OWN_SHORTCUTS.map((group) => ({
++    title: m(group.title),
++    rows: group.shortcuts.flatMap((shortcut) => {
++      const label = m(shortcut.label);
++      const keys =
++        shortcut.keys ??
++        (shortcut.command ? shortcutLabelForCommand(keybindings, shortcut.command) : null);
++      return keys !== null && plain(`${label} ${keys} ${m(group.title)}`).includes(wanted)
++        ? [{ label, keys }]
++        : [];
++    }),
++  })).filter((group) => group.rows.length > 0);
++  const rows = groups.flatMap((group) => group.rows);
++  const chosen = rows[Math.min(current, rows.length - 1)];
++
++  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
++    if (event.nativeEvent.isComposing) return;
++    if (event.key === "Escape" && query !== "") {
++      event.preventDefault();
++      event.stopPropagation();
++      setQuery("");
++      setCurrent(0);
++      return;
++    }
++    // Back to the list of sections.
++    if (event.key === "ArrowLeft" && query === "") {
++      event.preventDefault();
++      const page = event.currentTarget.ownerDocument;
++      // While the settings search has text, its results take the place of the list.
++      (
++        page.querySelector<HTMLElement>('[data-settings-section][aria-current="page"]') ??
++        page.querySelector<HTMLElement>('[aria-controls="settings-search-results"]')
++      )?.focus();
++      return;
++    }
++    const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
++    if (step === 0 || rows.length === 0) return;
++    event.preventDefault();
++    const next = (Math.min(current, rows.length - 1) + step + rows.length) % rows.length;
++    setCurrent(next);
++    const shown = event.currentTarget.ownerDocument.querySelectorAll("[data-shortcut-row]");
++    shown[next]?.scrollIntoView({ block: "center" });
++  };
++
++  return (
++    <SettingsPageContainer>
++      <SettingsSection {...searchableSetting("shortcuts")} variant="plain">
++        <InputGroup>
++          <InputGroupAddon>
++            <SearchIcon aria-hidden className="size-3.5" />
++          </InputGroupAddon>
++          <InputGroupInput
++            autoFocus
++            type="text"
++            role="searchbox"
++            value={query}
++            onChange={(event) => {
++              setQuery(event.currentTarget.value);
++              setCurrent(0);
++            }}
++            onKeyDown={onKeyDown}
++            placeholder={gt`Search by action or key`}
++            aria-label={gt`Search shortcuts`}
++            size="sm"
++          />
++        </InputGroup>
++      </SettingsSection>
++      {groups.map((group) => (
++        <SettingsSection key={group.title} title={group.title}>
++          <ul className="py-1.5">
++            {group.rows.map((row) => (
++              <li
++                key={row.label}
++                data-shortcut-row={row === chosen ? "current" : ""}
++                className="flex min-h-9 items-center justify-between gap-4 px-4 text-sm"
++              >
++                <span className="min-w-0">{row.label}</span>
++                <Kbd>{row.keys}</Kbd>
++              </li>
++            ))}
++          </ul>
++        </SettingsSection>
++      ))}
++      {rows.length === 0 ? (
++        <p className="px-4 text-sm text-muted-foreground">{gt`No shortcut matches.`}</p>
++      ) : null}
++    </SettingsPageContainer>
++  );
++}
+diff --git a/apps/web/src/components/settings/ownShortcuts.ts b/apps/web/src/components/settings/ownShortcuts.ts
+new file mode 100644
+index 00000000..6b10f75c
+--- /dev/null
++++ b/apps/web/src/components/settings/ownShortcuts.ts
+@@ -0,0 +1,69 @@
++import type { KeybindingCommand } from "@t3tools/contracts";
++import { msg } from "gt-react";
++
++export interface OwnShortcut {
++  readonly label: string;
++  /** Read from the keybindings, so a changed key shows here too. */
++  readonly command?: KeybindingCommand;
++  /** For the keys this interface adds itself, which the keybindings do not list. */
++  readonly keys?: string;
++}
++
++/** t3-extras: the shortcuts used every day, by what they are for. */
++export const OWN_SHORTCUTS: ReadonlyArray<{
++  readonly title: string;
++  readonly shortcuts: readonly OwnShortcut[];
++}> = [
++  {
++    title: msg("Threads"),
++    shortcuts: [
++      { label: msg("Choose a thread, or go back to writing"), keys: "Tab" },
++      { label: msg("New thread in this project"), command: "chat.newLocal" },
++      { label: msg("New thread, choosing the project"), command: "chat.new" },
++      { label: msg("New thread without a project"), command: "chat.newWithoutProject" },
++      { label: msg("Close the thread"), command: "thread.settle" },
++      { label: msg("Close the chosen thread in the list"), keys: "⌫" },
++      { label: msg("Reopen the last closed thread"), keys: "⌃Z" },
++      { label: msg("Snooze the thread"), keys: "⌃⌥Space" },
++      { label: msg("Search threads"), keys: "⌘E" },
++      { label: msg("Filter by project"), keys: "⌘J" },
++      { label: msg("Go to a thread by its place"), keys: "⌘1 – ⌘9" },
++      { label: msg("Previous thread"), command: "thread.previous" },
++      { label: msg("Next thread"), command: "thread.next" },
++    ],
++  },
++  {
++    title: msg("Writing"),
++    shortcuts: [
++      { label: msg("Accept the suggestion, with nothing written"), keys: "Space" },
++      { label: msg("Attach files"), keys: "⌘N" },
++      { label: msg("Choose the model"), command: "modelPicker.toggle" },
++      { label: msg("Stop the agent"), command: "thread.stop" },
++      { label: msg("Find in this chat"), command: "chat.find" },
++    ],
++  },
++  {
++    title: msg("Panels"),
++    shortcuts: [
++      { label: msg("Sidebar"), command: "sidebar.toggle" },
++      { label: msg("Right panel"), command: "rightPanel.toggle" },
++      { label: msg("Right panel, full size"), command: "rightPanel.toggleMaximized" },
++      { label: msg("Terminal"), command: "terminal.toggle" },
++      { label: msg("Tasks, context, skills and instructions"), command: "threadPanel.toggle" },
++      { label: msg("Changes"), command: "diff.toggle" },
++      { label: msg("Usage"), command: "usage.open" },
++    ],
++  },
++  {
++    title: msg("Go to"),
++    shortcuts: [
++      { label: msg("Commands, projects and folders"), command: "commandPalette.toggle" },
++      { label: msg("Files"), command: "filePicker.toggle" },
++      { label: msg("Settings"), keys: "⌘," },
++      { label: msg("Issues"), keys: "⌘I" },
++      { label: msg("Pull requests"), keys: "⌘Y" },
++      { label: msg("Scheduled tasks"), keys: "⌥⌘R" },
++      { label: msg("Dragonite"), keys: "⌘Ñ" },
++    ],
++  },
++];
+diff --git a/apps/web/src/components/settings/settingsSearch.ts b/apps/web/src/components/settings/settingsSearch.ts
+index d016f029..301bfa94 100644
+--- a/apps/web/src/components/settings/settingsSearch.ts
++++ b/apps/web/src/components/settings/settingsSearch.ts
+@@ -26,6 +26,7 @@ export type SettingsPath =
+   | "/settings/chat"
+   | "/settings/diffs"
+   | "/settings/keybindings"
++  | "/settings/shortcuts"
+   | "/settings/snap-shot"
+   | "/settings/providers"
+   | "/settings/tools"
+@@ -109,6 +110,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
+   "/settings/chat": msg("Chat"),
+   "/settings/diffs": msg("Diffs & pull requests"),
+   "/settings/keybindings": msg("Keybindings"),
++  "/settings/shortcuts": msg("Shortcuts"),
+   "/settings/snap-shot": msg("SnapShots"),
+   "/settings/providers": msg("Providers"),
+   "/settings/threads": msg("Threads"),
+@@ -151,6 +153,7 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
+       "/settings/appearance",
+       "/settings/chat",
+       "/settings/diffs",
++      "/settings/shortcuts",
+       "/settings/keybindings",
+       "/settings/voice",
+       "/settings/snap-shot",
+@@ -1214,6 +1217,12 @@ const SETTINGS_SEARCH_ITEMS = [
+     searchTerms: [msg("keyboard shortcuts hotkeys commands bindings json")],
+   },
+   ...KEYBINDING_SEARCH_ITEMS,
++  {
++    id: "shortcuts",
++    title: msg("Shortcuts"),
++    to: "/settings/shortcuts",
++    searchTerms: [msg("keyboard cheat sheet list keys")],
++  },
+   {
+     id: "snap-shot-enabled",
+     title: msg("SnapShots"),
+@@ -1753,6 +1762,7 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
+   "/settings/diffs": null,
+   "/settings/snap-shot": null,
+   "/settings/keybindings": null,
++  "/settings/shortcuts": null,
+   "/settings/providers": null,
+   "/settings/threads": null,
+   "/settings/browser": null,
 diff --git a/apps/web/src/components/settings/settingsSectionNavigation.ts b/apps/web/src/components/settings/settingsSectionNavigation.ts
 index 1095b5f5..bdbd06b8 100644
 --- a/apps/web/src/components/settings/settingsSectionNavigation.ts
@@ -6251,7 +6543,7 @@ index 67b11e60..6209e5fe 100644
      unsnoozeThread,
      pinThread,
 diff --git a/apps/web/src/index.css b/apps/web/src/index.css
-index ae43e5fc..8587e735 100644
+index ae43e5fc..2b328217 100644
 --- a/apps/web/src/index.css
 +++ b/apps/web/src/index.css
 @@ -2376,6 +2376,16 @@ code {
@@ -6271,7 +6563,7 @@ index ae43e5fc..8587e735 100644
  .chat-markdown strong {
    font-weight: 700;
  }
-@@ -2916,3 +2926,361 @@ code {
+@@ -2916,3 +2926,368 @@ code {
  .messages-timeline-scroll:focus-visible {
    outline: none;
  }
@@ -6473,6 +6765,7 @@ index ae43e5fc..8587e735 100644
 +   has the same arrow. */
 +[data-settings-section],
 +[data-surface-option],
++[data-shortcut-row],
 +#settings-search-results [role="option"] {
 +  --row-mark-ease: 260ms cubic-bezier(0.3, 0.8, 0.3, 1);
 +  position: relative;
@@ -6521,9 +6814,13 @@ index ae43e5fc..8587e735 100644
 +    color: var(--sidebar-icon-color);
 +  }
 +}
-+/* While another section is being chosen, only its arrow shows. */
-+nav:has([data-settings-section]:is(:focus-visible, [data-kept-focus]))
++/* While another section is being chosen only its arrow shows, and none is marked from the search. */
++nav:has(:is([data-settings-section]:focus-visible, [role="combobox"]:focus, [data-kept-focus]))
 +  [data-settings-section][aria-current="page"]:not(:focus-visible, [data-kept-focus]) {
++  color: color-mix(in oklab, var(--contrast-sidebar-muted-foreground) 80%, transparent);
++  > svg {
++    color: var(--sidebar-icon-color);
++  }
 +  &::before,
 +  &::after {
 +    height: 0;
@@ -6532,6 +6829,7 @@ index ae43e5fc..8587e735 100644
 +}
 +[data-settings-section]:is(:focus-visible, [data-kept-focus]),
 +[data-surface-list]:is(:focus, :hover, [data-kept-focus]) [data-surface-option="current"],
++[data-shortcut-row="current"],
 +#settings-search-results [role="option"][aria-selected="true"] {
 +  padding-inline-start: 1.625rem;
 +  background-color: transparent;
@@ -6554,6 +6852,7 @@ index ae43e5fc..8587e735 100644
 +@media (prefers-reduced-motion: reduce) {
 +  [data-settings-section],
 +  [data-surface-option],
++  [data-shortcut-row],
 +  #settings-search-results [role="option"] {
 +    --row-mark-ease: 0s;
 +  }
@@ -6987,6 +7286,33 @@ index 00000000..5a15c2fc
 +  root.addEventListener("mouseover", strip, true);
 +  return () => root.removeEventListener("mouseover", strip, true);
 +}
+diff --git a/apps/web/src/lib/notificationsOnce.ts b/apps/web/src/lib/notificationsOnce.ts
+new file mode 100644
+index 00000000..e03b3414
+--- /dev/null
++++ b/apps/web/src/lib/notificationsOnce.ts
+@@ -0,0 +1,21 @@
++import {
++  ensureClientSettingsHydrated,
++  getClientSettings,
++  updateClientSettings,
++} from "../hooks/useSettings";
++
++const DONE_KEY = "t3-extras:notifications-turned-on";
++
++/**
++ * t3-extras: turns the system's notices on the first time, in the desktop app only. After that the
++ * choice in Settings stands, also when it is turned off again.
++ */
++export async function turnNotificationsOnOnce(): Promise<void> {
++  if (!window.desktopBridge || localStorage.getItem(DONE_KEY) !== null) return;
++  await ensureClientSettingsHydrated();
++  if (getClientSettings().notificationMode === "off") {
++    if ((await Notification.requestPermission()) !== "granted") return;
++    await updateClientSettings({ notificationMode: "notifications" });
++  }
++  localStorage.setItem(DONE_KEY, "1");
++}
 diff --git a/apps/web/src/lib/sendTransition.ts b/apps/web/src/lib/sendTransition.ts
 new file mode 100644
 index 00000000..b1d0e3b3
@@ -7325,6 +7651,121 @@ index a9885f8a..70100d73 100644
      if (!(threadKey in byThreadKey)) return byThreadKey;
      const { [threadKey]: _removed, ...rest } = byThreadKey;
      return rest;
+diff --git a/apps/web/src/routeTree.gen.ts b/apps/web/src/routeTree.gen.ts
+index adae0ab0..2959a67d 100644
+--- a/apps/web/src/routeTree.gen.ts
++++ b/apps/web/src/routeTree.gen.ts
+@@ -32,6 +32,7 @@ import { Route as ChatSettingsThreadsRouteImport } from './routes/_chat.settings
+ import { Route as ChatSettingsStorageRouteImport } from './routes/_chat.settings.storage'
+ import { Route as ChatSettingsSourceControlRouteImport } from './routes/_chat.settings.source-control'
+ import { Route as ChatSettingsSnapShotRouteImport } from './routes/_chat.settings.snap-shot'
++import { Route as ChatSettingsShortcutsRouteImport } from './routes/_chat.settings.shortcuts'
+ import { Route as ChatSettingsSecretsRouteImport } from './routes/_chat.settings.secrets'
+ import { Route as ChatSettingsScheduledTasksRouteImport } from './routes/_chat.settings.scheduled-tasks'
+ import { Route as ChatSettingsProvidersRouteImport } from './routes/_chat.settings.providers'
+@@ -173,6 +174,11 @@ const ChatSettingsSnapShotRoute = ChatSettingsSnapShotRouteImport.update({
+   path: '/snap-shot',
+   getParentRoute: () => ChatSettingsRoute,
+ } as any)
++const ChatSettingsShortcutsRoute = ChatSettingsShortcutsRouteImport.update({
++  id: '/shortcuts',
++  path: '/shortcuts',
++  getParentRoute: () => ChatSettingsRoute,
++} as any)
+ const ChatSettingsSecretsRoute = ChatSettingsSecretsRouteImport.update({
+   id: '/secrets',
+   path: '/secrets',
+@@ -339,6 +345,7 @@ export interface FileRoutesByFullPath {
+   '/settings/providers': typeof ChatSettingsProvidersRoute
+   '/settings/scheduled-tasks': typeof ChatSettingsScheduledTasksRoute
+   '/settings/secrets': typeof ChatSettingsSecretsRoute
++  '/settings/shortcuts': typeof ChatSettingsShortcutsRoute
+   '/settings/snap-shot': typeof ChatSettingsSnapShotRoute
+   '/settings/source-control': typeof ChatSettingsSourceControlRoute
+   '/settings/storage': typeof ChatSettingsStorageRoute
+@@ -387,6 +394,7 @@ export interface FileRoutesByTo {
+   '/settings/providers': typeof ChatSettingsProvidersRoute
+   '/settings/scheduled-tasks': typeof ChatSettingsScheduledTasksRoute
+   '/settings/secrets': typeof ChatSettingsSecretsRoute
++  '/settings/shortcuts': typeof ChatSettingsShortcutsRoute
+   '/settings/snap-shot': typeof ChatSettingsSnapShotRoute
+   '/settings/source-control': typeof ChatSettingsSourceControlRoute
+   '/settings/storage': typeof ChatSettingsStorageRoute
+@@ -437,6 +445,7 @@ export interface FileRoutesById {
+   '/_chat/settings/providers': typeof ChatSettingsProvidersRoute
+   '/_chat/settings/scheduled-tasks': typeof ChatSettingsScheduledTasksRoute
+   '/_chat/settings/secrets': typeof ChatSettingsSecretsRoute
++  '/_chat/settings/shortcuts': typeof ChatSettingsShortcutsRoute
+   '/_chat/settings/snap-shot': typeof ChatSettingsSnapShotRoute
+   '/_chat/settings/source-control': typeof ChatSettingsSourceControlRoute
+   '/_chat/settings/storage': typeof ChatSettingsStorageRoute
+@@ -487,6 +496,7 @@ export interface FileRouteTypes {
+     | '/settings/providers'
+     | '/settings/scheduled-tasks'
+     | '/settings/secrets'
++    | '/settings/shortcuts'
+     | '/settings/snap-shot'
+     | '/settings/source-control'
+     | '/settings/storage'
+@@ -535,6 +545,7 @@ export interface FileRouteTypes {
+     | '/settings/providers'
+     | '/settings/scheduled-tasks'
+     | '/settings/secrets'
++    | '/settings/shortcuts'
+     | '/settings/snap-shot'
+     | '/settings/source-control'
+     | '/settings/storage'
+@@ -584,6 +595,7 @@ export interface FileRouteTypes {
+     | '/_chat/settings/providers'
+     | '/_chat/settings/scheduled-tasks'
+     | '/_chat/settings/secrets'
++    | '/_chat/settings/shortcuts'
+     | '/_chat/settings/snap-shot'
+     | '/_chat/settings/source-control'
+     | '/_chat/settings/storage'
+@@ -770,6 +782,13 @@ declare module '@tanstack/react-router' {
+       preLoaderRoute: typeof ChatSettingsSnapShotRouteImport
+       parentRoute: typeof ChatSettingsRoute
+     }
++    '/_chat/settings/shortcuts': {
++      id: '/_chat/settings/shortcuts'
++      path: '/shortcuts'
++      fullPath: '/settings/shortcuts'
++      preLoaderRoute: typeof ChatSettingsShortcutsRouteImport
++      parentRoute: typeof ChatSettingsRoute
++    }
+     '/_chat/settings/secrets': {
+       id: '/_chat/settings/secrets'
+       path: '/secrets'
+@@ -963,6 +982,7 @@ interface ChatSettingsRouteChildren {
+   ChatSettingsProvidersRoute: typeof ChatSettingsProvidersRoute
+   ChatSettingsScheduledTasksRoute: typeof ChatSettingsScheduledTasksRoute
+   ChatSettingsSecretsRoute: typeof ChatSettingsSecretsRoute
++  ChatSettingsShortcutsRoute: typeof ChatSettingsShortcutsRoute
+   ChatSettingsSnapShotRoute: typeof ChatSettingsSnapShotRoute
+   ChatSettingsSourceControlRoute: typeof ChatSettingsSourceControlRoute
+   ChatSettingsStorageRoute: typeof ChatSettingsStorageRoute
+@@ -994,6 +1014,7 @@ const ChatSettingsRouteChildren: ChatSettingsRouteChildren = {
+   ChatSettingsProvidersRoute: ChatSettingsProvidersRoute,
+   ChatSettingsScheduledTasksRoute: ChatSettingsScheduledTasksRoute,
+   ChatSettingsSecretsRoute: ChatSettingsSecretsRoute,
++  ChatSettingsShortcutsRoute: ChatSettingsShortcutsRoute,
+   ChatSettingsSnapShotRoute: ChatSettingsSnapShotRoute,
+   ChatSettingsSourceControlRoute: ChatSettingsSourceControlRoute,
+   ChatSettingsStorageRoute: ChatSettingsStorageRoute,
+diff --git a/apps/web/src/routes/_chat.settings.shortcuts.tsx b/apps/web/src/routes/_chat.settings.shortcuts.tsx
+new file mode 100644
+index 00000000..a224e64d
+--- /dev/null
++++ b/apps/web/src/routes/_chat.settings.shortcuts.tsx
+@@ -0,0 +1,7 @@
++import { createFileRoute } from "@tanstack/react-router";
++
++import { ShortcutsSettingsPanel } from "../components/settings/ShortcutsSettings";
++
++export const Route = createFileRoute("/_chat/settings/shortcuts")({
++  component: ShortcutsSettingsPanel,
++});
 diff --git a/apps/web/src/routes/_chat.settings.tsx b/apps/web/src/routes/_chat.settings.tsx
 index 210ff1cc..ff67bfc9 100644
 --- a/apps/web/src/routes/_chat.settings.tsx
