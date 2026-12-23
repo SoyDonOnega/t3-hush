@@ -418,10 +418,10 @@ index d2a11d3d..07645b39 100644
              button.style.color = isHighlighted
                ? isLeafDestructive
 diff --git a/apps/web/src/index.css b/apps/web/src/index.css
-index ae43e5fc..bffba49d 100644
+index ae43e5fc..b6ed1c82 100644
 --- a/apps/web/src/index.css
 +++ b/apps/web/src/index.css
-@@ -2916,3 +2916,99 @@ code {
+@@ -2916,3 +2916,110 @@ code {
  .messages-timeline-scroll:focus-visible {
    outline: none;
  }
@@ -493,6 +493,17 @@ index ae43e5fc..bffba49d 100644
 +[data-sidebar-row][aria-current="page"]:has([data-row-title])::after {
 +  height: 30%;
 +  opacity: 1;
++}
++/* While another row is being chosen, only its arrow shows. */
++[data-workspace-area="sidebar"]:has(
++    [data-sidebar-row]:is(:focus-visible, [data-shortcut-focus]:focus)
++  )
++  [data-sidebar-row][aria-current="page"]:not(:focus) {
++  &::before,
++  &::after {
++    height: 0;
++    opacity: 0;
++  }
 +}
 +[data-sidebar-row]:has([data-row-title]):is(:focus-visible, [data-shortcut-focus]:focus) {
 +  box-shadow: none;
