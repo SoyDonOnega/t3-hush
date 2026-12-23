@@ -41,10 +41,10 @@ index dac9676c..149b8160 100644
        disablePointerDismissal
        onOpenChange={(nextOpen, eventDetails) => {
 diff --git a/apps/web/src/components/AppSidebarLayout.tsx b/apps/web/src/components/AppSidebarLayout.tsx
-index a1431069..749981f1 100644
+index a1431069..54b7e63a 100644
 --- a/apps/web/src/components/AppSidebarLayout.tsx
 +++ b/apps/web/src/components/AppSidebarLayout.tsx
-@@ -1,5 +1,10 @@
+@@ -1,8 +1,14 @@
  import { useAtomValue } from "@effect/atom-react";
 -import { useGT } from "gt-react";
 +import { msg, useGT, useMessages } from "gt-react";
@@ -56,7 +56,11 @@ index a1431069..749981f1 100644
  import * as Schema from "effect/Schema";
  import {
    useEffect,
-@@ -10,8 +15,19 @@ import {
++  useRef,
+   useState,
+   useSyncExternalStore,
+   type CSSProperties,
+@@ -10,8 +16,23 @@ import {
  } from "react";
  import { useLocation, useMatches, useRouter, type AnyRouter } from "@tanstack/react-router";
  
@@ -68,6 +72,10 @@ index a1431069..749981f1 100644
 +} from "../lib/workspaceFocus";
 +import { useStableCallback } from "../hooks/useStableCallback";
 +import { useThreadActions } from "../hooks/useThreadActions";
++import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
++import { DraftId } from "../composerDraftStore";
++import { closeDraftAndAdvance, settleAndAdvance } from "../settleAndAdvance";
++import { readThreadShell } from "../state/entities";
 +import { toggleEasterEgg } from "../lib/easterEgg";
 +import { buildThreadRouteParams } from "../threadRoutes";
 +import { stackedThreadToast, toastManager } from "./ui/toast";
@@ -77,16 +85,63 @@ index a1431069..749981f1 100644
  import { isElectron } from "../env";
  import {
    releaseThreadUndoShortcut,
-@@ -27,7 +43,7 @@ import {
+@@ -27,7 +48,10 @@ import {
  } from "../keybindings";
  import { isEditableFocused } from "../lib/editableFocus";
  import { isPreviewFocused } from "../lib/previewFocus";
 -import { isTerminalFocused } from "../lib/terminalFocus";
++import { reopenLastClosedDraft } from "../lib/closedDrafts";
++import { lastSettledAt } from "../lib/settledHistory";
++import { clearThreadSearchBox, THREAD_SEARCH_SELECTOR } from "../lib/threadSearch";
 +import { enterNextThreadInComposer, isTerminalFocused } from "../lib/terminalFocus";
  import { isModelPickerOpen } from "../modelPickerVisibility";
  import { isRightPanelOpen, selectActiveRightPanel, useRightPanelStore } from "../rightPanelStore";
  import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
-@@ -318,12 +334,161 @@ function registerAppShellCommands(router: AnyRouter, shellElement: Element): ()
+@@ -296,6 +320,32 @@ function registerThreadUndoCommands(
+   };
+ }
+ 
++/** t3-extras: opens Settings, or stays in them, with the cursor in their search box. */
++function openSettingsSearch(router: AnyRouter) {
++  if (!/^\/settings(\/|$)/.test(router.state.location.pathname)) {
++    void router.navigate({ to: "/settings" });
++  }
++  // The page takes some frames to appear and can move the focus once while it does.
++  let framesLeft = 90;
++  let settledFrames = 0;
++  let selected = false;
++  const focusWhenShown = () => {
++    const input = Array.from(
++      document.querySelectorAll<HTMLInputElement>('[data-workspace-area="settings-nav"] input'),
++    ).find((candidate) => candidate.checkVisibility());
++    if (input && document.activeElement !== input) input.focus();
++    else if (input) settledFrames += 1;
++    // What was searched before is selected, so typing replaces it.
++    if (input && !selected) {
++      input.select();
++      selected = true;
++    }
++    framesLeft -= 1;
++    if (framesLeft > 0 && settledFrames < 10) window.requestAnimationFrame(focusWhenShown);
++  };
++  focusWhenShown();
++}
++
+ /** Keyboard and menu commands that live as long as the app shell. */
+ function registerAppShellCommands(router: AnyRouter, shellElement: Element): () => void {
+   // The provider mirrors the visibility it renders onto its wrapper, so the
+@@ -308,22 +358,276 @@ function registerAppShellCommands(router: AnyRouter, shellElement: Element): ()
+     registerNavigationHistoryCommands(router),
+     registerWorkspaceFocusCommands(router),
+     registerPullRequestsEscapeCommand(router),
+-    registerMenuAction("open-settings", () => {
+-      if (!/^\/settings(\/|$)/.test(router.state.location.pathname))
+-        void router.navigate({ to: "/settings" });
+-    }),
++    registerMenuAction("open-settings", () => openSettingsSearch(router)),
+   ];
+   return () => {
+     for (const dispose of disposers) dispose();
    };
  }
  
@@ -137,7 +192,7 @@ index a1431069..749981f1 100644
 +    !target.matches('[data-thread-item] [data-sidebar-row], [data-sidebar-row^="draft:"]')
 +  )
 +    return false;
-+  threadSelectionReturn = null;
++  endThreadSelection();
 +  if (target.ariaCurrent !== "page") {
 +    enterNextThreadInComposer();
 +    return false;
@@ -174,19 +229,121 @@ index a1431069..749981f1 100644
 +  );
 +}
 +
++const SELECTABLE_ROWS =
++  '[data-workspace-area="sidebar"] :is([data-thread-item] [data-sidebar-row], [data-sidebar-row^="draft:"])';
++
++// After Delete the open page can change and take the focus; until then the chosen row keeps it.
++let selectionHold: { rowKey: string; readonly until: number } | null = null;
++
++function isSelectionHeld(): boolean {
++  return selectionHold !== null && performance.now() < selectionHold.until;
++}
++
++function focusRow(row: HTMLElement) {
++  row.scrollIntoView({ block: "nearest" });
++  row.setAttribute("data-shortcut-focus", "");
++  row.addEventListener("blur", () => row.removeAttribute("data-shortcut-focus"), { once: true });
++  row.focus({ preventScroll: true });
++}
++
++function keepHeldRowFocused(event: FocusEvent) {
++  if (!isSelectionHeld() || selectionHold === null || !(event.target instanceof HTMLElement))
++    return;
++  const rowKey = event.target.dataset.sidebarRow;
++  if (rowKey !== undefined) {
++    selectionHold.rowKey = rowKey;
++    return;
++  }
++  const row = document.querySelector<HTMLElement>(
++    `[data-workspace-area="sidebar"] [data-sidebar-row="${CSS.escape(selectionHold.rowKey)}"]`,
++  );
++  if (row) focusRow(row);
++}
++
++/** Delete in the list: settles the chosen thread, or closes the chosen draft, and chooses the next. */
++function settleSelectedRow(target: EventTarget | null, leave: () => void): boolean {
++  if (!(target instanceof HTMLElement) || !target.matches(SELECTABLE_ROWS)) return false;
++  const rowKey = target.dataset.sidebarRow ?? "";
++  const isDraft = rowKey.startsWith("draft:");
++  const threadRef = isDraft ? null : parseScopedThreadKey(rowKey);
++  if (!isDraft) {
++    const thread = threadRef && readThreadShell(threadRef);
++    if (!thread || thread.settledOverride === "settled") return true;
++  }
++  const rows = Array.from(document.querySelectorAll<HTMLElement>(SELECTABLE_ROWS)).filter((row) =>
++    row.checkVisibility(),
++  );
++  const index = rows.indexOf(target);
++  const next = rows[index + 1] ?? rows[index - 1];
++  if (next?.dataset.sidebarRow) {
++    threadSelectionReturn ??= { restoreCaret: () => {} };
++    selectionHold = { rowKey: next.dataset.sidebarRow, until: performance.now() + 2_500 };
++    focusRow(next);
++  } else leave();
++  if (isDraft) closeDraftAndAdvance(DraftId.make(rowKey.slice("draft:".length)));
++  else if (threadRef) settleAndAdvance(threadRef);
++  return true;
++}
++
 +function endThreadSelection() {
++  selectionHold = null;
 +  threadSelectionReturn = null;
 +}
 +
 +function cancelThreadSelection(): boolean {
++  selectionHold = null;
 +  const origin = threadSelectionReturn;
 +  threadSelectionReturn = null;
++  const active = document.activeElement;
++  if (active?.matches(THREAD_SEARCH_SELECTOR)) {
++    clearThreadSearchBox();
++    focusMessageBox(origin?.restoreCaret);
++    return true;
++  }
 +  if (origin === null) return false;
 +  // A list that reorders can drop the focused row, which leaves the focus on the page itself.
-+  const active = document.activeElement;
 +  if (active !== document.body && !active?.matches("[data-sidebar-row]")) return false;
 +  focusMessageBox(origin.restoreCaret);
 +  return true;
++}
++
++/** The search box of the threads, ready to type in. */
++function focusThreadSearch(showSidebarFirst: () => void) {
++  threadSelectionReturn ??= { restoreCaret: rememberCaret() };
++  if (document.querySelector('[data-sidebar-state="expanded"]') === null) showSidebarFirst();
++  let framesLeft = 60;
++  const focusWhenShown = () => {
++    const input = document.querySelector<HTMLInputElement>(THREAD_SEARCH_SELECTOR);
++    if (input?.checkVisibility()) {
++      input.focus();
++      input.select();
++    }
++    if (input && document.activeElement === input) return;
++    framesLeft -= 1;
++    if (framesLeft > 0) window.requestAnimationFrame(focusWhenShown);
++  };
++  focusWhenShown();
++}
++
++/** Arrows from an empty search box choose in the list; Enter on the open thread goes back to it. */
++function handleThreadSearchKey(
++  event: KeyboardEvent,
++  showSidebarFirst: () => void,
++  cancel: () => boolean,
++): boolean {
++  const input = event.target;
++  if (!(input instanceof HTMLInputElement) || !input.matches(THREAD_SEARCH_SELECTOR)) return false;
++  if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)
++    return false;
++  if ((event.key === "ArrowDown" || event.key === "ArrowUp") && input.value.trim() === "") {
++    const origin = threadSelectionReturn;
++    focusSidebarThread(showSidebarFirst);
++    if (origin) threadSelectionReturn = origin;
++    return true;
++  }
++  if (event.key !== "Enter") return false;
++  const chosen = document.getElementById(input.getAttribute("aria-activedescendant") ?? "");
++  return chosen?.ariaCurrent === "page" && cancel();
 +}
 +
 +function focusSidebarThread(showSidebarFirst: () => void) {
@@ -225,6 +382,11 @@ index a1431069..749981f1 100644
 +  const { reopenLastSettledThread } = useThreadActions();
 +  const messages = useMessages();
 +  const onReopenSettled = useStableCallback(() => {
++    const draftId = reopenLastClosedDraft(lastSettledAt());
++    if (draftId !== null) {
++      void router.navigate({ to: "/draft/$draftId", params: { draftId } });
++      return;
++    }
 +    const reopened = reopenLastSettledThread();
 +    if (reopened === null) return;
 +    void reopened.result.then((result) => {
@@ -245,20 +407,42 @@ index a1431069..749981f1 100644
 +      params: buildThreadRouteParams(reopened.threadRef),
 +    });
 +  });
++  const openedForSelectionRef = useRef(false);
    const mobileSidebarSheetMounted = useMobileSidebarSheetMounted();
    const isSidebarVisible = useSidebarVisibility();
    const environmentIdentificationMode = useEnvironmentIdentificationMode();
-@@ -336,6 +501,9 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
+@@ -336,6 +640,30 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
    useEffect(() => {
      // A hidden sidebar would still save the toggle, so the shortcut does nothing without one.
      if (!showSidebar) return;
-+    const onPointerDown = () => {
++    // A sidebar opened only to choose a thread closes again once the choice is over.
++    const openForSelection = () => {
++      openedForSelectionRef.current = true;
++      toggleSidebar();
++    };
++    const closeAfterSelection = () => {
++      if (!openedForSelectionRef.current) return;
++      openedForSelectionRef.current = false;
++      if (document.querySelector('[data-sidebar-state="expanded"]') !== null) toggleSidebar();
++    };
++    const cancelSelection = () => {
++      if (!cancelThreadSelection()) return false;
++      closeAfterSelection();
++      return true;
++    };
++    const onPointerDown = (event: PointerEvent) => {
 +      endThreadSelection();
++      if (
++        event.target instanceof Element &&
++        event.target.closest('[data-sidebar="sidebar"], [data-workspace-area="sidebar"]') === null
++      ) {
++        closeAfterSelection();
++      }
 +    };
      const onKeyDown = (event: KeyboardEvent) => {
        if (event.defaultPrevented) return;
        if (
-@@ -344,6 +512,102 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
+@@ -344,6 +672,153 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
        ) {
          return;
        }
@@ -272,6 +456,56 @@ index a1431069..749981f1 100644
 +        event.preventDefault();
 +        event.stopPropagation();
 +        if (!event.repeat) toggleEasterEgg();
++        return;
++      }
++      if (
++        event.key === "," &&
++        event.metaKey &&
++        !event.ctrlKey &&
++        !event.altKey &&
++        !event.shiftKey &&
++        // Settings are a page over the app; another dialog keeps the key.
++        (document.querySelector("[data-app-modal]") === null ||
++          router.state.location.pathname.startsWith("/settings"))
++      ) {
++        event.preventDefault();
++        event.stopPropagation();
++        if (!event.repeat) openSettingsSearch(router);
++        return;
++      }
++      if (
++        event.key.toLowerCase() === "e" &&
++        event.metaKey &&
++        !event.ctrlKey &&
++        !event.altKey &&
++        !event.shiftKey &&
++        !isCommandPaletteOpen() &&
++        document.querySelector("[data-app-modal]") === null
++      ) {
++        event.preventDefault();
++        event.stopPropagation();
++        if (!event.repeat) focusThreadSearch(openForSelection);
++        return;
++      }
++      if (
++        (event.key === "Backspace" || event.key === "Delete") &&
++        !event.altKey &&
++        !event.ctrlKey &&
++        !event.metaKey &&
++        !event.shiftKey &&
++        !event.isComposing &&
++        // A held key would empty the list.
++        (event.repeat
++          ? event.target instanceof HTMLElement && event.target.matches(SELECTABLE_ROWS)
++          : settleSelectedRow(event.target, cancelSelection))
++      ) {
++        event.preventDefault();
++        event.stopPropagation();
++        return;
++      }
++      if (handleThreadSearchKey(event, openForSelection, cancelSelection)) {
++        event.preventDefault();
++        event.stopPropagation();
 +        return;
 +      }
 +      if (
@@ -330,7 +564,7 @@ index a1431069..749981f1 100644
 +      ) {
 +        event.preventDefault();
 +        event.stopPropagation();
-+        if (!event.repeat && !cancelThreadSelection()) focusSidebarThread(toggleSidebar);
++        if (!event.repeat && !cancelSelection()) focusSidebarThread(openForSelection);
 +        return;
 +      }
 +      if (
@@ -339,7 +573,7 @@ index a1431069..749981f1 100644
 +        !event.ctrlKey &&
 +        !event.metaKey &&
 +        !event.isComposing &&
-+        cancelThreadSelection()
++        cancelSelection()
 +      ) {
 +        event.preventDefault();
 +        event.stopPropagation();
@@ -356,12 +590,17 @@ index a1431069..749981f1 100644
 +      ) {
 +        event.preventDefault();
 +        event.stopPropagation();
++        closeAfterSelection();
 +        return;
 +      }
        if (
          isRichTextBoldShortcut(event, window.getSelection()) &&
          event.target instanceof HTMLElement &&
-@@ -370,15 +634,42 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
+@@ -367,18 +842,53 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
+ 
+       event.preventDefault();
+       event.stopPropagation();
++      openedForSelectionRef.current = false;
        toggleSidebar();
      };
  
@@ -385,9 +624,14 @@ index a1431069..749981f1 100644
 +        return;
 +      }
 +      event.preventDefault();
-+      if (!event.repeat) focusSidebarThread(toggleSidebar);
++      if (!event.repeat) focusSidebarThread(openForSelection);
 +    };
 +
++    // Any other thread or page that opens also ends the choice.
++    const unsubscribeRouter = router.subscribe("onResolved", ({ pathChanged }) => {
++      if (pathChanged && !isSelectionHeld()) closeAfterSelection();
++    });
++    window.addEventListener("focusin", keepHeldRowFocused);
 +    window.addEventListener("pointerdown", onPointerDown, true);
      window.addEventListener("keydown", onKeyDown, true);
 +    window.addEventListener("keydown", onUnusedTab);
@@ -395,6 +639,8 @@ index a1431069..749981f1 100644
        if (action === "sidebar.toggle") toggleSidebar();
      });
      return () => {
++      unsubscribeRouter();
++      window.removeEventListener("focusin", keepHeldRowFocused);
 +      window.removeEventListener("pointerdown", onPointerDown, true);
        window.removeEventListener("keydown", onKeyDown, true);
 +      window.removeEventListener("keydown", onUnusedTab);
@@ -405,6 +651,114 @@ index a1431069..749981f1 100644
  
    // The control lives as long as the shell, so it carries the shell's commands. Created
    // once so re-renders never re-register them.
+@@ -396,7 +906,8 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
+       )}
+       data-sidebar-control=""
+     >
+-      {showSidebar ? (
++      {/* t3-extras: only a hidden sidebar shows its button. */}
++      {showSidebar && !isSidebarVisible ? (
+         <SharedTooltipTrigger
+           render={
+             <SidebarTrigger
+@@ -485,7 +996,7 @@ export function AppSidebarLayout({
+       >
+         {showSidebar ? (
+           <>
+-            <SidebarBrandWidthProbe isElectron={isElectron} onWidthChange={setBrandWidth} />
++            <SidebarBrandWidthProbe onWidthChange={setBrandWidth} />
+             <Sidebar
+               side="left"
+               collapsible="offcanvas"
+diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
+index 00df0acc..57d1ebc5 100644
+--- a/apps/web/src/components/Sidebar.tsx
++++ b/apps/web/src/components/Sidebar.tsx
+@@ -144,7 +144,14 @@ import { useProjectPin } from "../hooks/useProjectGroupUpdate";
+ import { useSidebarProjectGroups } from "../hooks/useSidebarProjectGroups";
+ import { isCommandPaletteOpen, openCommandPalette } from "../commandPaletteBus";
+ import { registerAdvanceToNextThread } from "../advanceToNextThread";
+-import { registerSettleAndAdvance, registerSnoozeAndAdvance } from "../settleAndAdvance";
++import {
++  registerCloseDraftAndAdvance,
++  registerSettleAndAdvance,
++  registerSnoozeAndAdvance,
++} from "../settleAndAdvance";
++import { rememberClosedDraft } from "../lib/closedDrafts";
++import { registerThreadSearchClear } from "../lib/threadSearch";
++import { enterNextThreadInComposer } from "../lib/terminalFocus";
+ import { resolveThreadActionProjectRef, startNewThreadFromContext } from "../lib/chatThreadActions";
+ import { useClientSettings } from "../hooks/useSettings";
+ import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
+@@ -1138,7 +1145,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+   const [optimisticDrop, setOptimisticDrop] = useState<SidebarOptimisticDrop | null>(null);
+   const threadSearchInputRef = useRef<HTMLInputElement>(null);
+   const clearSearchHistoryRef = useRef<HTMLButtonElement>(null);
+-  const [searchFocused, setSearchFocused] = useState(false);
++  const [, setSearchFocused] = useState(false);
+   const [threadSearchQuery, setThreadSearchQuery] = useState("");
+   const recentSearches = useSearchQueryHistoryStore((state) => state.queries);
+   const [searchHighlightKey, setSearchHighlightKey] = useState<string | null>(null);
+@@ -1231,7 +1238,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+     canClearMissingScope: allProjectSnapshotsReady && allProjectConfigsReady,
+   });
+   const isSearchingThreads = threadSearchQuery.trim().length > 0;
+-  const showRecentSearches = searchFocused && !isSearchingThreads && recentSearches.length > 0;
++  // t3-extras: an empty search box keeps the threads in view instead of listing recent searches.
++  const showRecentSearches = false as boolean;
+   const showThreadList = !isSearchingThreads && !showRecentSearches;
+   const allThreads = useQuietThreadShells(isSearchingThreads);
+   const threads =
+@@ -1743,7 +1751,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+       threadSearchMatchKey({ environmentId: thread.environmentId, threadId: thread.id }),
+     );
+     const query = threadSearch.query;
+-    navigateToThread(ref);
++    enterNextThreadInComposer();
++    // The search is over once a thread is chosen, so the list shows every thread again.
++    void navigateToThread(ref).then(() => changeThreadSearch(""));
+     if (match) openThreadFindOnQuery(scopedThreadKey(ref), findForMessageMatch(match, query));
+   };
+   const handleThreadSearchKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
+@@ -1960,6 +1970,38 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+   const attemptSettleStable = useStableCallback(attemptSettle);
+   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers this sidebar's settle handler in the module-level settleAndAdvance registry
+   useEffect(() => registerSettleAndAdvance(attemptSettleStable), [attemptSettleStable]);
++  const closeDraftStable = useStableCallback((draftId: DraftId) => {
++    const rowKey = `draft:${draftId}`;
++    const index = orderedRowKeys.indexOf(rowKey);
++    const isOpen = routeDraftIdForRows === draftId;
++    const nextKey = [
++      ...orderedRowKeys.slice(index + 1),
++      ...orderedRowKeys.slice(0, index + 1),
++    ].find((key) => key !== rowKey && !settledThreadKeys.has(key) && !snoozedThreadKeys.has(key));
++    const nextDraftId = nextKey === undefined ? undefined : draftIdByRowKey.get(nextKey);
++    const nextThread = nextKey === undefined ? undefined : threadByKey.get(nextKey);
++    if (isOpen) enterNextThreadInComposer();
++    const navigation = !isOpen
++      ? Promise.resolve()
++      : nextDraftId
++        ? navigateToDraft(nextDraftId)
++        : nextThread
++          ? navigateToThread(scopeThreadRef(nextThread.environmentId, nextThread.id))
++          : router.navigate({ to: "/" });
++    const keep =
++      index !== -1 ||
++      composerDraftHasUserContent(useComposerDraftStore.getState().draftsByThreadKey[draftId]);
++    void navigation.then(() =>
++      discardComposerDraft(draftId, (restore) => {
++        if (keep) rememberClosedDraft(draftId, restore);
++      }),
++    );
++  });
++  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers this sidebar's draft handler in the module-level settleAndAdvance registry
++  useEffect(() => registerCloseDraftAndAdvance(closeDraftStable), [closeDraftStable]);
++  const clearThreadSearchStable = useStableCallback(() => changeThreadSearch(""));
++  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers this sidebar's search box in the module-level threadSearch registry
++  useEffect(() => registerThreadSearchClear(clearThreadSearchStable), [clearThreadSearchStable]);
+   // Send-and-next stops at the end of the list (new thread) instead of wrapping to the top.
+   const planNextThreadStable = useStableCallback(
+     (threadRef: ScopedThreadRef) =>
 diff --git a/apps/web/src/components/ThreadHoverCard.tsx b/apps/web/src/components/ThreadHoverCard.tsx
 index 8a5c4a33..8e84a000 100644
 --- a/apps/web/src/components/ThreadHoverCard.tsx
@@ -576,7 +930,7 @@ index 8430972d..7afc2730 100644
        !menuIsActive &&
        !event.shiftKey &&
 diff --git a/apps/web/src/components/chat/useThreadLifecycle.tsx b/apps/web/src/components/chat/useThreadLifecycle.tsx
-index b354366c..5cafa9d7 100644
+index b354366c..588fbbcc 100644
 --- a/apps/web/src/components/chat/useThreadLifecycle.tsx
 +++ b/apps/web/src/components/chat/useThreadLifecycle.tsx
 @@ -1,4 +1,5 @@
@@ -585,6 +939,15 @@ index b354366c..5cafa9d7 100644
  import { errorDisplayMessage, thrownErrorMessage } from "@t3tools/client-runtime/errors";
  import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
  import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+@@ -35,7 +36,7 @@ import {
+   isBackgroundWorkStopPending,
+ } from "@t3tools/client-runtime/state/thread-execution";
+ import { useMarkThreadVisited, useThreadActions } from "../../hooks/useThreadActions";
+-import { settleAndAdvance } from "../../settleAndAdvance";
++import { closeDraftAndAdvance, settleAndAdvance } from "../../settleAndAdvance";
+ import type { ChatShortcutCommands } from "./useChatShortcuts";
+ import { TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR } from "./composerFocusRedirect";
+ import { resolveThreadLastVisitedAt } from "../Sidebar.logic";
 @@ -268,6 +269,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
      if (!activeThreadRef || !threadTriagePermitted(activeThreadRef.environmentId)) return;
      const threadKey = scopedThreadKey(activeThreadRef);
@@ -593,7 +956,18 @@ index b354366c..5cafa9d7 100644
      // Commands settle into a result, so this always runs.
      const result = await unsettleThreadMutation({
        environmentId: activeThreadRef.environmentId,
-@@ -748,10 +750,8 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
+@@ -745,13 +747,19 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
+     "thread.settle": ({ event }) => {
+       if (eventDocument(event).querySelector(TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR) !== null)
+         return false;
++      if (typeof composerDraftTarget === "string") {
++        // A draft being sent is already becoming a thread.
++        const draft = useComposerDraftStore.getState().getDraftSession(composerDraftTarget);
++        if (!event.repeat && !sendInFlightRef.current && draft && !draft.promotedTo) {
++          closeDraftAndAdvance(composerDraftTarget);
++        }
++        return;
++      }
        if (!threadTriagePermitted(environmentId)) return false;
        // A held key would toggle back on every repeat; act on the first press only.
        if (event.repeat || !activeThreadShell || !activeThreadRef || !serverConfigLoaded) return;
@@ -606,6 +980,148 @@ index b354366c..5cafa9d7 100644
        if (settleAndAdvance(activeThreadRef)) return;
        void settleThread(activeThreadRef).then(
          toastThreadActionFailure(messages(msg("Failed to settle thread"))),
+diff --git a/apps/web/src/components/sidebar/SidebarChrome.tsx b/apps/web/src/components/sidebar/SidebarChrome.tsx
+index 28c7d064..672229ed 100644
+--- a/apps/web/src/components/sidebar/SidebarChrome.tsx
++++ b/apps/web/src/components/sidebar/SidebarChrome.tsx
+@@ -1,4 +1,4 @@
+-import { ArrowLeftIcon, ArrowRightIcon, ChartNoAxesColumnIcon, SettingsIcon } from "lucide-react";
++import { ArrowLeftIcon, ChartNoAxesColumnIcon, SettingsIcon } from "lucide-react";
+ import type { ReactNode } from "react";
+ import { T, useGT } from "gt-react";
+ import { memo } from "react";
+@@ -7,14 +7,7 @@ import { Link, useLocation, useNavigate } from "@tanstack/react-router";
+ import { useAtomValue } from "@effect/atom-react";
+ import { useEnvironmentIdentificationMode } from "../../hooks/useSettings";
+ import { useHiddenNavigationEntries } from "../../hooks/useHiddenNavigationEntries";
+-import { shortcutLabelForCommand } from "../../keybindings";
+-import {
+-  navigateHistory,
+-  useCanNavigateHistory,
+-  type HistoryDirection,
+-} from "../../navigationHistory";
+ import { hasMcpFailuresAtom } from "../../state/presentation";
+-import { primaryServerKeybindingsAtom } from "../../state/server";
+ import { cn } from "../../lib/utils";
+ import { useIssuesSupported, usePullRequestsSupported } from "../../state/environments";
+ import { T3Wordmark } from "../T3Wordmark";
+@@ -25,7 +18,6 @@ import {
+   useEnvironmentStageLabel,
+ } from "../SidebarStageBackdrop";
+ import { Badge } from "../ui/badge";
+-import { Button } from "../ui/button";
+ import {
+   SidebarFooter,
+   SidebarMenu,
+@@ -38,7 +30,6 @@ import { readPullRequestListPreferences } from "../pullRequest/pullRequestListPr
+ import { readIssueListPreferences } from "../issue/issueListPreferences";
+ import { IssueGlyph } from "../issue/issuePresentation";
+ import { isSidebarUtilityPage, useNavigateToMainApp } from "./mainAppLocation";
+-import { SidebarThreadUndoNotice } from "./SidebarThreadUndoNotice";
+ import { SidebarHostPressureWarning } from "./SidebarHostPressureWarning";
+ import { SidebarProviderUpdatePill } from "./SidebarProviderUpdatePill";
+ import { SidebarUpdateArchitectureWarning, SidebarUpdatePill } from "./SidebarUpdatePill";
+@@ -81,12 +72,6 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
+       <div className="relative z-10 flex h-8 min-w-0 flex-1 flex-wrap content-start items-center gap-x-2 overflow-hidden py-0.5">
+         <div className="flex shrink-0 items-center gap-1">
+           <SidebarBrand onBackdrop={backdropVariant !== null} />
+-          {isElectron ? (
+-            <div className="hidden items-center md:flex">
+-              <HistoryNavigationButton direction="back" onBackdrop={backdropVariant !== null} />
+-              <HistoryNavigationButton direction="forward" onBackdrop={backdropVariant !== null} />
+-            </div>
+-          ) : null}
+         </div>
+         {pillLabel ? (
+           <div className="ml-1 flex h-7 items-center">
+@@ -101,10 +86,8 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
+ });
+ 
+ export function SidebarBrandWidthProbe({
+-  isElectron,
+   onWidthChange,
+ }: {
+-  isElectron: boolean;
+   onWidthChange: (width: number) => void;
+ }) {
+   const observeWidth = (probe: HTMLDivElement) => {
+@@ -119,65 +102,21 @@ export function SidebarBrandWidthProbe({
+       className="pointer-events-none invisible fixed top-0 left-0 flex w-max border-r border-transparent pr-3"
+       ref={observeWidth}
+     >
+-      <div className="ml-[var(--workspace-titlebar-content-left)] flex gap-1">
++      <div className="ml-[calc(var(--workspace-controls-left)+8px)] flex gap-1">
+         <SidebarBrandMark onBackdrop={false} />
+-        {isElectron ? <div className="w-[calc(2*var(--workspace-titlebar-control-size))]" /> : null}
+       </div>
+     </div>
+   );
+ }
+ 
+-function HistoryNavigationButton({
+-  direction,
+-  onBackdrop,
+-}: {
+-  direction: HistoryDirection;
+-  onBackdrop: boolean;
+-}) {
+-  const keybindings = useAtomValue(primaryServerKeybindingsAtom);
+-  const enabled = useCanNavigateHistory(direction);
+-  const gt = useGT();
+-  const label = direction === "back" ? gt`Go back` : gt`Go forward`;
+-  const shortcutLabel = shortcutLabelForCommand(
+-    keybindings,
+-    direction === "back" ? "navigation.back" : "navigation.forward",
+-  );
+-  const Icon = direction === "back" ? ArrowLeftIcon : ArrowRightIcon;
+-  return (
+-    <SharedTooltipTrigger
+-      render={
+-        <Button
+-          aria-label={label}
+-          className={cn(
+-            "[-webkit-app-region:no-drag]",
+-            onBackdrop && "relative top-auto translate-y-0",
+-          )}
+-          disabled={!enabled}
+-          onClick={() => navigateHistory(direction)}
+-          size="icon-sm"
+-          variant={onBackdrop ? "media-navigation" : "ghost"}
+-        />
+-      }
+-      label={
+-        <>
+-          {label}
+-          {shortcutLabel ? ` (${shortcutLabel})` : ""}
+-        </>
+-      }
+-      side="bottom"
+-    >
+-      <Icon className="size-3.5" />
+-    </SharedTooltipTrigger>
+-  );
+-}
+-
+ function SidebarBrand({ onBackdrop }: { onBackdrop: boolean }) {
+   const gt = useGT();
+   return (
+     <Link
+       aria-label={gt`T3 Code home`}
+       className={cn(
+-        "relative z-10 ml-[var(--workspace-titlebar-content-left)] hidden h-7 w-fit min-w-0 shrink-0 items-center overflow-hidden rounded-md outline-hidden ring-ring focus-visible:ring-2 focus-visible:ring-inset md:flex",
++        // t3-extras: at the very left, lined up with the list, with no buttons around it.
++        "relative z-10 ml-[calc(var(--workspace-controls-left)+8px)] hidden h-7 w-fit min-w-0 shrink-0 items-center overflow-hidden rounded-md outline-hidden ring-ring focus-visible:ring-2 focus-visible:ring-inset md:flex",
+         onBackdrop ? "text-white" : "text-foreground",
+       )}
+       to="/"
+@@ -324,7 +263,6 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
+           ) : null}
+         </>
+       )}
+-      <SidebarThreadUndoNotice />
+       <SidebarUpdatePill />
+       <SidebarHostPressureWarning />
+     </SidebarMenu>
 diff --git a/apps/web/src/components/sidebar/SidebarDraftBlock.tsx b/apps/web/src/components/sidebar/SidebarDraftBlock.tsx
 index 0a00a545..3a0dfba1 100644
 --- a/apps/web/src/components/sidebar/SidebarDraftBlock.tsx
@@ -657,8 +1173,21 @@ index 3eedd6dc..ba680deb 100644
                className="min-w-0 flex-1 truncate"
                dir={textDirection(group.name)}
              />
+diff --git a/apps/web/src/components/sidebar/SidebarThreadHeader.tsx b/apps/web/src/components/sidebar/SidebarThreadHeader.tsx
+index 675cef46..1bc5bc92 100644
+--- a/apps/web/src/components/sidebar/SidebarThreadHeader.tsx
++++ b/apps/web/src/components/sidebar/SidebarThreadHeader.tsx
+@@ -62,7 +62,7 @@ export function SidebarThreadHeader({
+ 
+   return (
+     <div className="isolate flex items-center gap-1">
+-      <div className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-sm font-medium text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-within:bg-sidebar-row-hover focus-within:text-sidebar-foreground focus-within:ring-1 focus-within:ring-inset focus-within:ring-ring/70">
++      <div className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-sm font-medium text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-within:bg-sidebar-row-hover focus-within:text-sidebar-foreground">
+         <SearchIcon className="size-4 shrink-0 text-(--sidebar-icon-color)" />
+         <SidebarInput
+           ref={searchInputRef}
 diff --git a/apps/web/src/components/sidebar/SidebarThreadRow.tsx b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
-index ed3a4eb7..4d99e17e 100644
+index ed3a4eb7..11906c44 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadRow.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
 @@ -172,6 +172,7 @@ import { ActivityShimmerOverlay } from "../chat/TimelineRowParts";
@@ -697,6 +1226,21 @@ index ed3a4eb7..4d99e17e 100644
                )}
                onClick={handleClick}
                onPointerEnter={intentPrefetch.onPointerEnter}
+@@ -2519,11 +2523,10 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
+             }}
+             className={cn(
+               "group/sidebar-row flex min-h-9 w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-1 text-left text-sm outline-none",
++              // t3-extras: the arrow of the thread list marks the result that Enter opens (index.css).
+               props.isHighlighted || props.isRouteActive
+-                ? "bg-sidebar-row-active text-sidebar-foreground"
+-                : "text-sidebar-muted-foreground/75 hover:bg-sidebar-row-hover hover:text-sidebar-foreground",
+-              // Show the focus ring only for keyboard navigation; keep the forced-colors outline for active selection.
+-              props.isKeyboardHighlighted && "ring-2 ring-inset ring-ring",
++                ? "text-sidebar-foreground"
++                : "text-sidebar-muted-foreground/75 hover:text-sidebar-foreground",
+               props.isHighlighted &&
+                 "forced-colors:outline-solid forced-colors:outline-2 forced-colors:-outline-offset-2",
+               isFileDragOver && "ring-1 ring-inset ring-primary/70",
 diff --git a/apps/web/src/components/sidebar/mainAppLocation.ts b/apps/web/src/components/sidebar/mainAppLocation.ts
 index c66671fc..0f829414 100644
 --- a/apps/web/src/components/sidebar/mainAppLocation.ts
@@ -835,10 +1379,10 @@ index 67b11e60..6209e5fe 100644
      unsnoozeThread,
      pinThread,
 diff --git a/apps/web/src/index.css b/apps/web/src/index.css
-index ae43e5fc..642c958a 100644
+index ae43e5fc..7b9efb83 100644
 --- a/apps/web/src/index.css
 +++ b/apps/web/src/index.css
-@@ -2916,3 +2916,111 @@ code {
+@@ -2916,3 +2916,142 @@ code {
  .messages-timeline-scroll:focus-visible {
    outline: none;
  }
@@ -945,19 +1489,191 @@ index ae43e5fc..642c958a 100644
 +    rotate: 45deg;
 +  }
 +}
++/* The same arrow marks the search result that Enter opens. */
++#sidebar-thread-search-results [role="option"] {
++  position: relative;
++  transition: padding-inline-start 260ms cubic-bezier(0.3, 0.8, 0.3, 1);
++  &[aria-selected="true"] {
++    padding-inline-start: 1.625rem;
++    &::before,
++    &::after {
++      content: "";
++      position: absolute;
++      left: 14px;
++      width: 2px;
++      height: 8px;
++      border-radius: 3px;
++      background: var(--foreground);
++    }
++    &::before {
++      bottom: calc(50% - 1px);
++      transform-origin: 50% calc(100% - 1px);
++      rotate: -45deg;
++    }
++    &::after {
++      top: calc(50% - 1px);
++      transform-origin: 50% 1px;
++      rotate: 45deg;
++    }
++  }
++}
 +@media (prefers-reduced-motion: reduce) {
 +  [data-sidebar-row]:has([data-row-title]) {
 +    --row-mark-ease: 0s;
 +  }
++  #sidebar-thread-search-results [role="option"] {
++    transition: none;
++  }
 +}
+diff --git a/apps/web/src/lib/closedDrafts.ts b/apps/web/src/lib/closedDrafts.ts
+new file mode 100644
+index 00000000..6b0e1c7d
+--- /dev/null
++++ b/apps/web/src/lib/closedDrafts.ts
+@@ -0,0 +1,24 @@
++/**
++ * t3-extras: the unsent drafts closed with the settle key, oldest first, so Control+Z brings them
++ * back together with the settled threads. In memory only: a restart forgets them.
++ */
++interface ClosedDraft {
++  readonly draftId: string;
++  readonly at: number;
++  readonly restore: () => void;
++}
++
++const closedDrafts: ClosedDraft[] = [];
++
++export function rememberClosedDraft(draftId: string, restore: () => void) {
++  closedDrafts.push({ draftId, restore, at: Date.now() });
++}
++
++/** Restores the draft closed last, unless something was settled after it. */
++export function reopenLastClosedDraft(settledAt: number): string | null {
++  const last = closedDrafts.at(-1);
++  if (!last || last.at < settledAt) return null;
++  closedDrafts.pop();
++  last.restore();
++  return last.draftId;
++}
+diff --git a/apps/web/src/lib/discardComposerDraft.ts b/apps/web/src/lib/discardComposerDraft.ts
+index a768ae81..3e9e2c70 100644
+--- a/apps/web/src/lib/discardComposerDraft.ts
++++ b/apps/web/src/lib/discardComposerDraft.ts
+@@ -29,7 +29,11 @@ export function discardComposerDraftContent(target: ComposerThreadTarget): void
+   store.clearComposerContent(target);
+ }
+ 
+-export function discardComposerDraft(target: ComposerThreadTarget): void {
++/** t3-extras: `onRestorable` gets the way back, with no notice and no time limit. */
++export function discardComposerDraft(
++  target: ComposerThreadTarget,
++  onRestorable?: (restore: () => void) => void,
++): void {
+   const store = useComposerDraftStore.getState();
+   const key = resolveComposerDraftKey(store, target);
+   const draft = key === null ? undefined : store.draftsByThreadKey[key];
+@@ -63,49 +67,56 @@ export function discardComposerDraft(target: ComposerThreadTarget): void {
+     }
+   };
+ 
++  const undo = async () => {
++    const current = useComposerDraftStore.getState().draftsByThreadKey[key];
++    if (current && composerDraftHasUserContent(current)) {
++      return {
++        _tag: "Refused" as const,
++        message: (await getMessages())(msg("The draft has new content.")),
++      };
++    }
++    useComposerDraftStore.setState((state) => {
++      const logicalProjectDraftThreadKeyByLogicalProjectKey = {
++        ...state.logicalProjectDraftThreadKeyByLogicalProjectKey,
++      };
++      for (const logicalProjectKey of logicalProjectKeys) {
++        logicalProjectDraftThreadKeyByLogicalProjectKey[logicalProjectKey] ??= key;
++      }
++      return {
++        draftsByThreadKey: draft
++          ? {
++              ...state.draftsByThreadKey,
++              [key]: discardsSession
++                ? {
++                    ...draft,
++                    images: draft.images.map((image) =>
++                      image.previewUrl.startsWith("blob:")
++                        ? { ...image, previewUrl: URL.createObjectURL(image.file) }
++                        : image,
++                    ),
++                  }
++                : draft,
++            }
++          : state.draftsByThreadKey,
++        draftThreadsByThreadKey: session
++          ? { ...state.draftThreadsByThreadKey, [key]: session }
++          : state.draftThreadsByThreadKey,
++        logicalProjectDraftThreadKeyByLogicalProjectKey,
++      };
++    });
++    return AsyncResult.success(undefined);
++  };
++  if (onRestorable) {
++    claim.finish();
++    onRestorable(() => void undo());
++    return;
++  }
++
+   showThreadUndoNotice({
+     action: "Discarded",
+     claim,
+     failureTitle: msg("Failed to restore draft"),
+-    undo: async () => {
+-      const current = useComposerDraftStore.getState().draftsByThreadKey[key];
+-      if (current && composerDraftHasUserContent(current)) {
+-        return {
+-          _tag: "Refused" as const,
+-          message: (await getMessages())(msg("The draft has new content.")),
+-        };
+-      }
+-      useComposerDraftStore.setState((state) => {
+-        const logicalProjectDraftThreadKeyByLogicalProjectKey = {
+-          ...state.logicalProjectDraftThreadKeyByLogicalProjectKey,
+-        };
+-        for (const logicalProjectKey of logicalProjectKeys) {
+-          logicalProjectDraftThreadKeyByLogicalProjectKey[logicalProjectKey] ??= key;
+-        }
+-        return {
+-          draftsByThreadKey: draft
+-            ? {
+-                ...state.draftsByThreadKey,
+-                [key]: discardsSession
+-                  ? {
+-                      ...draft,
+-                      images: draft.images.map((image) =>
+-                        image.previewUrl.startsWith("blob:")
+-                          ? { ...image, previewUrl: URL.createObjectURL(image.file) }
+-                          : image,
+-                      ),
+-                    }
+-                  : draft,
+-              }
+-            : state.draftsByThreadKey,
+-          draftThreadsByThreadKey: session
+-            ? { ...state.draftThreadsByThreadKey, [key]: session }
+-            : state.draftThreadsByThreadKey,
+-          logicalProjectDraftThreadKeyByLogicalProjectKey,
+-        };
+-      });
+-      return AsyncResult.success(undefined);
+-    },
++    undo,
+     commit: releaseDiscardedDraft,
+   });
+ }
 diff --git a/apps/web/src/lib/easterEgg.ts b/apps/web/src/lib/easterEgg.ts
 new file mode 100644
-index 00000000..c4715ca7
+index 00000000..be97f458
 --- /dev/null
 +++ b/apps/web/src/lib/easterEgg.ts
-@@ -0,0 +1,86 @@
-+import { observeResize } from "./observeResize";
-+
+@@ -0,0 +1,89 @@
 +// t3-extras: Command+Ñ shows a picture at the right of the message box until it is pressed again.
 +const PICTURE =
 +  "data:image/avif;base64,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";
@@ -970,17 +1686,23 @@ index 00000000..c4715ca7
 +  ).find((candidate) => candidate.checkVisibility());
 +}
 +
-+/** Fills the space at the right of the message box, over whatever is there, without touching it. */
++/** Sits in the bottom right corner, as big as fits without touching the message box. */
 +function place(picture: HTMLImageElement) {
 +  const box = findMessageBoxSurface()?.getBoundingClientRect();
-+  const gap = box ? Math.min(Math.max(window.innerHeight - box.bottom, 12), 24) : 20;
-+  const free = box ? window.innerWidth - box.right - gap * 2 : 300;
-+  // Without enough room beside the message box, the picture sits right above it.
-+  const fitsBeside = free >= 200;
-+  const width = fitsBeside ? Math.min(free, 340) : 260;
++  const under = box ? window.innerHeight - box.bottom : 0;
++  // Lined up with a message box at the bottom of the window. A new thread has it in the middle.
++  const docked = box !== undefined && under <= 40;
++  const gap = docked ? Math.max(under, 12) : 16;
++  const beside = box ? window.innerWidth - box.right - gap - 16 : 300;
++  // Below a new thread's message box there is a row with the branch and the access mode.
++  const below = docked || !box ? 0 : ((under - gap - 56) * 4) / 3;
++  const room = Math.max(beside, below);
++  // Only a narrow window with the message box at the bottom leaves no corner free.
++  const fits = room >= 120;
++  const width = fits ? Math.min(room, 340) : 240;
 +  Object.assign(picture.style, {
 +    right: `${gap}px`,
-+    bottom: `${fitsBeside || !box ? gap : window.innerHeight - box.top + 12}px`,
++    bottom: `${fits || !box ? gap : window.innerHeight - box.top + 12}px`,
 +    width: `${width}px`,
 +    height: `${(width * 3) / 4}px`,
 +  });
@@ -991,7 +1713,7 @@ index 00000000..c4715ca7
 +  const { picture, stopPlacing } = shown;
 +  shown = null;
 +  stopPlacing();
-+  picture.style.transform = "translateY(calc(100% + 1.5rem))";
++  picture.style.transform = "translateX(calc(100% + 1.5rem))";
 +  picture.style.opacity = "0";
 +  picture.style.pointerEvents = "none";
 +  window.setTimeout(() => picture.remove(), 400);
@@ -1014,16 +1736,15 @@ index 00000000..c4715ca7
 +    zIndex: "2147483647",
 +    cursor: "pointer",
 +    opacity: "0",
-+    transform: "translateY(calc(100% + 1.5rem))",
++    transform: "translateX(calc(100% + 1.5rem))",
 +    transition: window.matchMedia("(prefers-reduced-motion: reduce)").matches
 +      ? "none"
 +      : "transform 350ms cubic-bezier(0.2, 0.9, 0.3, 1.15), opacity 200ms",
 +  });
 +  place(picture);
-+  // The message box moves when the window, a panel or its own text changes size.
++  // The message box moves when another thread opens, a panel changes size or its text grows.
 +  const update = () => place(picture);
-+  const surface = findMessageBoxSurface();
-+  const stopObserving = surface ? observeResize(surface, update) : () => {};
++  const timer = window.setInterval(update, 150);
 +  window.addEventListener("resize", update);
 +  // The message box keeps the focus when the picture is clicked.
 +  picture.addEventListener("pointerdown", (event) => event.preventDefault());
@@ -1033,7 +1754,7 @@ index 00000000..c4715ca7
 +  shown = {
 +    picture,
 +    stopPlacing: () => {
-+      stopObserving();
++      window.clearInterval(timer);
 +      window.removeEventListener("resize", update);
 +    },
 +  };
@@ -1082,10 +1803,10 @@ index 00000000..c4190024
 +});
 diff --git a/apps/web/src/lib/settledHistory.ts b/apps/web/src/lib/settledHistory.ts
 new file mode 100644
-index 00000000..b971c62f
+index 00000000..58ba2ec1
 --- /dev/null
 +++ b/apps/web/src/lib/settledHistory.ts
-@@ -0,0 +1,59 @@
+@@ -0,0 +1,63 @@
 +import type { ScopedThreadRef } from "@t3tools/contracts";
 +import type * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
 +
@@ -1135,6 +1856,10 @@ index 00000000..b971c62f
 +  if (entries.some((entry) => isSame(entry, ref))) {
 +    write(entries.filter((entry) => !isSame(entry, ref)));
 +  }
++}
++
++export function lastSettledAt(): number {
++  return read().at(-1)?.at ?? 0;
 +}
 +
 +/** Takes the newest entry that `canReopen` accepts and drops the ones above it. */
@@ -1189,6 +1914,84 @@ index 20973b61..9c8640b8 100644
    const requestedByHandler =
      navigationRequestThreadKey === threadKey ||
      (lastEnteredThreadByRoot.get(content.root) === threadKey &&
+diff --git a/apps/web/src/lib/threadSearch.ts b/apps/web/src/lib/threadSearch.ts
+new file mode 100644
+index 00000000..7dad7597
+--- /dev/null
++++ b/apps/web/src/lib/threadSearch.ts
+@@ -0,0 +1,15 @@
++/** t3-extras: lets the keyboard handlers of the app shell empty the thread search. */
++export const THREAD_SEARCH_SELECTOR = '[data-workspace-area="sidebar"] input[type="search"]';
++
++let clearSearch: (() => void) | null = null;
++
++export function registerThreadSearchClear(clear: () => void): () => void {
++  clearSearch = clear;
++  return () => {
++    if (clearSearch === clear) clearSearch = null;
++  };
++}
++
++export function clearThreadSearchBox() {
++  clearSearch?.();
++}
+diff --git a/apps/web/src/rightPanelStore.ts b/apps/web/src/rightPanelStore.ts
+index a9885f8a..70100d73 100644
+--- a/apps/web/src/rightPanelStore.ts
++++ b/apps/web/src/rightPanelStore.ts
+@@ -334,8 +334,10 @@ const EMPTY_THREAD_STATE: ThreadRightPanelState = {
+   surfaces: [],
+ };
+ 
++// t3-extras: thread details stay closed until the user opens them. Only closed ones are saved, so
++// they also start closed in every window.
+ const DEFAULT_THREAD_PANEL_VISIBILITY: ThreadPanelVisibility = {
+-  inlineOpen: true,
++  inlineOpen: false,
+   popoverOpen: false,
+ };
+ 
+@@ -557,7 +559,7 @@ const updateThreadPanelVisibilityMap = (
+ ): Record<string, ThreadPanelVisibility> => {
+   const current = byThreadKey[threadKey] ?? DEFAULT_THREAD_PANEL_VISIBILITY;
+   const next = updater(current);
+-  if (next.inlineOpen && !next.popoverOpen) {
++  if (!next.inlineOpen && !next.popoverOpen) {
+     if (!(threadKey in byThreadKey)) return byThreadKey;
+     const { [threadKey]: _removed, ...rest } = byThreadKey;
+     return rest;
+diff --git a/apps/web/src/settleAndAdvance.ts b/apps/web/src/settleAndAdvance.ts
+index f529771f..2fff560a 100644
+--- a/apps/web/src/settleAndAdvance.ts
++++ b/apps/web/src/settleAndAdvance.ts
+@@ -1,5 +1,7 @@
+ import type { ScopedThreadRef } from "@t3tools/contracts";
+ 
++import type { DraftId } from "./composerDraftStore";
++
+ type SettleAndAdvance = (threadRef: ScopedThreadRef) => void;
+ 
+ let registeredSettleAndAdvance: SettleAndAdvance | null = null;
+@@ -36,3 +38,19 @@ export function snoozeAndAdvance(threadRef: ScopedThreadRef, choice: SnoozeChoic
+   registeredSnoozeAndAdvance(threadRef, choice);
+   return true;
+ }
++
++// t3-extras: the settle key on an unsent draft closes it and opens the next row.
++type CloseDraft = (draftId: DraftId) => void;
++
++let registeredCloseDraft: CloseDraft | null = null;
++
++export function registerCloseDraftAndAdvance(handler: CloseDraft): () => void {
++  registeredCloseDraft = handler;
++  return () => {
++    if (registeredCloseDraft === handler) registeredCloseDraft = null;
++  };
++}
++
++export function closeDraftAndAdvance(draftId: DraftId): void {
++  registeredCloseDraft?.(draftId);
++}
 diff --git a/apps/web/src/shortcuts/commandPaletteCommands.ts b/apps/web/src/shortcuts/commandPaletteCommands.ts
 index b0ea1c46..ff38948d 100644
 --- a/apps/web/src/shortcuts/commandPaletteCommands.ts
