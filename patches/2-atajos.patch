@@ -41,10 +41,10 @@ index dac9676c..149b8160 100644
        disablePointerDismissal
        onOpenChange={(nextOpen, eventDetails) => {
 diff --git a/apps/web/src/components/AppSidebarLayout.tsx b/apps/web/src/components/AppSidebarLayout.tsx
-index a1431069..96849eab 100644
+index a1431069..03e12fdd 100644
 --- a/apps/web/src/components/AppSidebarLayout.tsx
 +++ b/apps/web/src/components/AppSidebarLayout.tsx
-@@ -10,7 +10,11 @@ import {
+@@ -10,8 +10,14 @@ import {
  } from "react";
  import { useLocation, useMatches, useRouter, type AnyRouter } from "@tanstack/react-router";
  
@@ -55,9 +55,21 @@ index a1431069..96849eab 100644
 +  workspaceAreaProps,
 +} from "../lib/workspaceFocus";
  import { isCommandPaletteOpen } from "../commandPaletteBus";
++import { readIssueListPreferences } from "./issue/issueListPreferences";
++import { readPullRequestListPreferences } from "./pullRequest/pullRequestListPreferences";
  import { isElectron } from "../env";
  import {
-@@ -230,6 +234,9 @@ const MODIFIER_KEYS = new Set(["Alt", "Control", "Meta", "Shift"]);
+   releaseThreadUndoShortcut,
+@@ -27,7 +33,7 @@ import {
+ } from "../keybindings";
+ import { isEditableFocused } from "../lib/editableFocus";
+ import { isPreviewFocused } from "../lib/previewFocus";
+-import { isTerminalFocused } from "../lib/terminalFocus";
++import { enterNextThreadInComposer, isTerminalFocused } from "../lib/terminalFocus";
+ import { isModelPickerOpen } from "../modelPickerVisibility";
+ import { isRightPanelOpen, selectActiveRightPanel, useRightPanelStore } from "../rightPanelStore";
+ import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
+@@ -230,6 +236,9 @@ const MODIFIER_KEYS = new Set(["Alt", "Control", "Meta", "Shift"]);
  // A held key undoes once. Module state: undoing an archive navigates, and the
  // hold must survive whatever that re-renders.
  let heldUndoKey: string | null = null;
@@ -67,7 +79,7 @@ index a1431069..96849eab 100644
  
  // Undoes the thread actions in the sidebar's notice. Settings and Usage own
  // mod+z while open. Captured so mod+z reaches it before the composer's own
-@@ -259,7 +266,8 @@ function registerThreadUndoCommands(
+@@ -259,7 +268,8 @@ function registerThreadUndoCommands(
            event,
            appAtomRegistry.get(primaryServerKeybindingsAtom),
            {
@@ -77,7 +89,7 @@ index a1431069..96849eab 100644
              readContext: () => ({
                terminalFocus: isTerminalFocused(),
                previewFocus: isPreviewFocused(),
-@@ -272,6 +280,24 @@ function registerThreadUndoCommands(
+@@ -272,6 +282,24 @@ function registerThreadUndoCommands(
              }),
            },
          );
@@ -102,24 +114,71 @@ index a1431069..96849eab 100644
          if (command !== "thread.undo") {
            if (!MODIFIER_KEYS.has(event.key)) releaseThreadUndoShortcut();
            return false;
-@@ -318,6 +344,97 @@ function registerAppShellCommands(router: AnyRouter, shellElement: Element): ()
+@@ -318,6 +346,132 @@ function registerAppShellCommands(router: AnyRouter, shellElement: Element): ()
    };
  }
  
 +/**
-+ * t3-extras: Option+Tab focuses the open thread in the sidebar (or the first one), where the
-+ * arrow keys and Enter already work. Pressing Tab again, with or without Option, or Escape cancels
-+ * and returns to where the user was.
++ * t3-extras: Tab (or Option+Tab, also from a terminal) focuses the open thread in the sidebar (or the first one), where the
++ * arrow keys and Enter already work. Pressing Tab again or Escape cancels.
++ * Leaving the selection always ends in the message box, wherever the focus was before.
 + */
-+let threadSelectionReturn: {
-+  readonly element: Element | null;
-+  readonly restoreCaret: () => void;
-+} | null = null;
++let threadSelectionReturn: { readonly restoreCaret: () => void } | null = null;
++
++/** The open thread's message box, not the one of a side chat. */
++function findMessageBox(): HTMLElement | undefined {
++  return Array.from(
++    document.querySelectorAll<HTMLElement>(
++      '[data-workspace-area="composer"] [contenteditable="true"]',
++    ),
++  ).find((box) => box.closest("[data-side-chat-pane]") === null && box.checkVisibility());
++}
++
++function focusMessageBox(restoreCaret: () => void = () => {}) {
++  const box = findMessageBox();
++  box?.focus({ preventScroll: true });
++  // Pages without a message box, such as Settings, focus their content.
++  if (box === undefined || document.activeElement !== box) {
++    requestWorkspaceContentFocus();
++    return;
++  }
++  restoreCaret();
++  window.requestAnimationFrame(() => {
++    if (document.activeElement === box) restoreCaret();
++  });
++}
++
++/** Command+N opens the file picker of the open thread's message box, where the files are attached. */
++function openAttachmentPicker() {
++  const input = findMessageBox()
++    ?.closest('[data-workspace-area="composer"]')
++    ?.querySelector<HTMLInputElement>('input[type="file"]');
++  if (!input) return;
++  focusMessageBox();
++  input.click();
++}
++
++/** Enter on a thread row. True when the thread was already open, so there is nothing to load. */
++function enterSelectedThread(target: EventTarget | null): boolean {
++  if (
++    !(target instanceof HTMLElement) ||
++    !target.matches('[data-thread-item] [data-sidebar-row], [data-sidebar-row^="draft:"]')
++  )
++    return false;
++  threadSelectionReturn = null;
++  if (target.ariaCurrent !== "page") {
++    enterNextThreadInComposer();
++    return false;
++  }
++  focusMessageBox();
++  return true;
++}
 +
 +/** Focusing an editor puts its caret at the end, so the place it had is kept apart. */
 +function rememberCaret(): () => void {
 +  const selection = window.getSelection();
 +  if (!selection?.anchorNode || !selection.focusNode) return () => {};
++  if (!findMessageBox()?.contains(selection.anchorNode)) return () => {};
 +  const { anchorNode, anchorOffset, focusNode, focusOffset } = selection;
 +  return () => {
 +    if (!anchorNode.isConnected || !focusNode.isConnected) return;
@@ -131,36 +190,30 @@ index a1431069..96849eab 100644
 +  };
 +}
 +
-+// Right after Tab cancels, Tab alone selects again, so the key works as a full cycle. Any other key
-+// or a click gives Tab back its usual job.
-+let tabSelectsAgain = false;
-+
-+// Outside the component: the React compiler inlines reads of a variable that changes in between.
-+function readTabSelectsAgain() {
-+  return tabSelectsAgain;
++/** Places where Tab keeps its own job: text fields, terminals, dialogs, menus and Settings. */
++function tabBelongsTo(target: EventTarget | null): boolean {
++  if (!(target instanceof HTMLElement)) return false;
++  if (target.closest('[data-workspace-area="composer"] [contenteditable="true"]')) return false;
++  return (
++    target.isContentEditable ||
++    target.closest(
++      'input, textarea, select, [data-terminal-owner], [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [data-workspace-area="settings"], [data-workspace-area="settings-nav"]',
++    ) !== null
++  );
 +}
-+function setTabSelectsAgain(next: boolean) {
-+  tabSelectsAgain = next;
++
++function endThreadSelection() {
++  threadSelectionReturn = null;
 +}
 +
 +function cancelThreadSelection(): boolean {
 +  const origin = threadSelectionReturn;
 +  threadSelectionReturn = null;
-+  if (origin === null || !document.activeElement?.matches("[data-sidebar-row]")) return false;
-+  const { element, restoreCaret } = origin;
-+  if (element instanceof HTMLElement && element.isConnected && element.checkVisibility()) {
-+    element.focus({ preventScroll: true });
-+    if (document.activeElement === element) {
-+      if (element.isContentEditable) {
-+        restoreCaret();
-+        window.requestAnimationFrame(() => {
-+          if (document.activeElement === element) restoreCaret();
-+        });
-+      }
-+      return true;
-+    }
-+  }
-+  requestWorkspaceContentFocus();
++  if (origin === null) return false;
++  // A list that reorders can drop the focused row, which leaves the focus on the page itself.
++  const active = document.activeElement;
++  if (active !== document.body && !active?.matches("[data-sidebar-row]")) return false;
++  focusMessageBox(origin.restoreCaret);
 +  return true;
 +}
 +
@@ -169,13 +222,7 @@ index a1431069..96849eab 100644
 +    document.querySelector<HTMLElement>(
 +      '[data-workspace-area="sidebar"]:not([data-state="collapsed"] *)',
 +    );
-+  const active = document.activeElement;
-+  // From the list itself or from nothing, cancelling goes to the message box.
-+  const startsElsewhere = active !== document.body && !shownList()?.contains(active);
-+  threadSelectionReturn = {
-+    element: startsElsewhere ? active : null,
-+    restoreCaret: rememberCaret(),
-+  };
++  threadSelectionReturn = { restoreCaret: rememberCaret() };
 +  if (document.querySelector('[data-sidebar-state="expanded"]') === null) showSidebarFirst();
 +  // A hidden sidebar needs a few frames before its rows can take focus.
 +  let framesLeft = 60;
@@ -200,26 +247,50 @@ index a1431069..96849eab 100644
  function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
    const gt = useGT();
    const router = useRouter();
-@@ -336,7 +453,12 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
+@@ -336,6 +490,9 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
    useEffect(() => {
      // A hidden sidebar would still save the toggle, so the shortcut does nothing without one.
      if (!showSidebar) return;
 +    const onPointerDown = () => {
-+      setTabSelectsAgain(false);
++      endThreadSelection();
 +    };
      const onKeyDown = (event: KeyboardEvent) => {
-+      const selectsAgain = readTabSelectsAgain();
-+      if (!MODIFIER_KEYS.has(event.key)) setTabSelectsAgain(false);
        if (event.defaultPrevented) return;
        if (
-         event.target instanceof HTMLElement &&
-@@ -344,6 +466,36 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
+@@ -344,6 +501,74 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
        ) {
          return;
        }
 +      if (
++        event.metaKey &&
++        !event.altKey &&
++        !event.ctrlKey &&
++        !event.shiftKey &&
++        ["n", "i", "y"].includes(event.key.toLowerCase()) &&
++        // Command+N in a terminal still opens another terminal.
++        !(event.key.toLowerCase() === "n" && isTerminalFocused())
++      ) {
++        event.preventDefault();
++        event.stopPropagation();
++        if (
++          event.repeat ||
++          isCommandPaletteOpen() ||
++          document.querySelector("[data-app-modal]") !== null
++        ) {
++          return;
++        }
++        const key = event.key.toLowerCase();
++        if (key === "n") openAttachmentPicker();
++        else if (key === "i") {
++          void router.navigate({ to: "/issues", search: readIssueListPreferences() });
++        } else {
++          void router.navigate({ to: "/pull-requests", search: readPullRequestListPreferences() });
++        }
++        return;
++      }
++      if (
 +        event.code === "Tab" &&
-+        (event.altKey || selectsAgain) &&
++        event.altKey &&
 +        !event.ctrlKey &&
 +        !event.metaKey &&
 +        !event.shiftKey &&
@@ -230,19 +301,30 @@ index a1431069..96849eab 100644
 +      ) {
 +        event.preventDefault();
 +        event.stopPropagation();
-+        if (event.repeat) setTabSelectsAgain(selectsAgain);
-+        else if (cancelThreadSelection()) setTabSelectsAgain(true);
-+        else focusSidebarThread(toggleSidebar);
++        if (!event.repeat && !cancelThreadSelection()) focusSidebarThread(toggleSidebar);
 +        return;
 +      }
 +      if (
 +        (event.key === "Tab" || event.key === "Escape") &&
++        !event.repeat &&
 +        !event.ctrlKey &&
 +        !event.metaKey &&
 +        !event.isComposing &&
 +        cancelThreadSelection()
 +      ) {
-+        setTabSelectsAgain(event.key === "Tab");
++        event.preventDefault();
++        event.stopPropagation();
++        return;
++      }
++      if (
++        event.key === "Enter" &&
++        !event.altKey &&
++        !event.ctrlKey &&
++        !event.metaKey &&
++        !event.shiftKey &&
++        !event.isComposing &&
++        enterSelectedThread(event.target)
++      ) {
 +        event.preventDefault();
 +        event.stopPropagation();
 +        return;
@@ -250,20 +332,46 @@ index a1431069..96849eab 100644
        if (
          isRichTextBoldShortcut(event, window.getSelection()) &&
          event.target instanceof HTMLElement &&
-@@ -370,11 +522,13 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
+@@ -370,12 +595,39 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
        toggleSidebar();
      };
  
++    // Tab alone enters the list. It listens last, so accepting a suggestion, picking from the / and @
++    // menus and indenting a list in the message box keep Tab.
++    const onUnusedTab = (event: KeyboardEvent) => {
++      if (
++        event.defaultPrevented ||
++        event.key !== "Tab" ||
++        event.altKey ||
++        event.ctrlKey ||
++        event.metaKey ||
++        event.shiftKey ||
++        event.isComposing ||
++        tabBelongsTo(event.target) ||
++        router.state.location.pathname.startsWith("/settings") ||
++        isCommandPaletteOpen() ||
++        isModelPickerOpen() ||
++        document.querySelector("[data-app-modal]") !== null
++      ) {
++        return;
++      }
++      event.preventDefault();
++      if (!event.repeat) focusSidebarThread(toggleSidebar);
++    };
++
 +    window.addEventListener("pointerdown", onPointerDown, true);
      window.addEventListener("keydown", onKeyDown, true);
++    window.addEventListener("keydown", onUnusedTab);
      const unsubscribe = window.desktopBridge?.onMenuAction((action) => {
        if (action === "sidebar.toggle") toggleSidebar();
      });
      return () => {
 +      window.removeEventListener("pointerdown", onPointerDown, true);
        window.removeEventListener("keydown", onKeyDown, true);
++      window.removeEventListener("keydown", onUnusedTab);
        unsubscribe?.();
      };
+   }, [keybindings, router, showSidebar, toggleSidebar, usagePageOpen]);
 diff --git a/apps/web/src/components/ThreadHoverCard.tsx b/apps/web/src/components/ThreadHoverCard.tsx
 index 8a5c4a33..8e84a000 100644
 --- a/apps/web/src/components/ThreadHoverCard.tsx
@@ -277,6 +385,28 @@ index 8a5c4a33..8e84a000 100644
      />
    );
  }
+diff --git a/apps/web/src/components/chat/ChatComposer.tsx b/apps/web/src/components/chat/ChatComposer.tsx
+index 48e85614..c341671e 100644
+--- a/apps/web/src/components/chat/ChatComposer.tsx
++++ b/apps/web/src/components/chat/ChatComposer.tsx
+@@ -3160,7 +3160,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+   };
+   const expandMobileComposerStable = useStableCallback(expandMobileComposer);
+ 
+-  // Escape dismisses the suggestion so Tab moves focus again.
++  // Escape dismisses the suggestion so Space types a space again.
+   const { suggestion: promptSuggestion, dismiss: dismissPromptSuggestion } = usePromptSuggestion(
+     environmentId,
+     activeThread,
+@@ -5206,7 +5206,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+                         >
+                           <span className="pointer-coarse:hidden">
+                             <Kbd dir="ltr" variant="outline">
+-                              ⇥ Tab
++                              {gt`Space`}
+                             </Kbd>
+                           </span>
+                           <span
 diff --git a/apps/web/src/components/chat/ChatHeader.tsx b/apps/web/src/components/chat/ChatHeader.tsx
 index 80eb2b4a..fba52dc8 100644
 --- a/apps/web/src/components/chat/ChatHeader.tsx
@@ -361,6 +491,57 @@ index 80eb2b4a..fba52dc8 100644
    const openMenuFromTitle = (event: ReactMouseEvent<HTMLButtonElement>) => {
      if (isTrailingDoubleClick(event.detail)) return;
      const rect = event.currentTarget.getBoundingClientRect();
+diff --git a/apps/web/src/components/chat/composerCommandKey.test.ts b/apps/web/src/components/chat/composerCommandKey.test.ts
+index 155f83c9..2fdd409e 100644
+--- a/apps/web/src/components/chat/composerCommandKey.test.ts
++++ b/apps/web/src/components/chat/composerCommandKey.test.ts
+@@ -83,7 +83,7 @@ function keyEvent(key: string, shiftKey: boolean) {
+ }
+ 
+ describe.each([false, true])("prompt suggestion keys (rich text: %s)", (richText) => {
+-  it.each(["Tab", "ArrowRight"])("accepts the suggestion with plain %s", (key) => {
++  it.each([" ", "ArrowRight"])("accepts the suggestion with plain '%s'", (key) => {
+     const { input, applyPromptReplacement, submitComposer } = setup("", richText);
+     const onKey = composerCommandKeyHandler({ ...input, promptSuggestion: "Run the checks" });
+ 
+@@ -92,6 +92,15 @@ describe.each([false, true])("prompt suggestion keys (rich text: %s)", (richText
+     expect(submitComposer).not.toHaveBeenCalled();
+   });
+ 
++  it("leaves Tab to the thread list and Space to a draft with text", () => {
++    const { input, applyPromptReplacement } = setup("", richText);
++    const suggestion = { ...input, promptSuggestion: "Run the checks" };
++    expect(composerCommandKeyHandler(suggestion)("Tab", keyEvent("Tab", false))).toBe(false);
++    const typing = composerCommandKeyHandler({ ...suggestion, promptRef: { current: "my" } });
++    expect(typing(" ", keyEvent(" ", false))).toBe(false);
++    expect(applyPromptReplacement).not.toHaveBeenCalled();
++  });
++
+   it("leaves right arrow navigation and composition to the editor", () => {
+     const { input, applyPromptReplacement } = setup("", richText);
+     const onKey = composerCommandKeyHandler({ ...input, promptSuggestion: "Run the checks" });
+diff --git a/apps/web/src/components/chat/composerCommandKey.ts b/apps/web/src/components/chat/composerCommandKey.ts
+index 8430972d..7afc2730 100644
+--- a/apps/web/src/components/chat/composerCommandKey.ts
++++ b/apps/web/src/components/chat/composerCommandKey.ts
+@@ -263,6 +263,7 @@ export function composerCommandKeyHandler(input: {
+         key === "ArrowUp" ||
+         key === "Enter" ||
+         key === "Tab" ||
++        key === " " ||
+         key === "ArrowRight")
+         ? resolveActiveComposerTrigger().trigger
+         : null;
+@@ -302,7 +303,8 @@ export function composerCommandKeyHandler(input: {
+     }
+     const acceptedSuggestion = promptSuggestionToAccept(promptSuggestion, promptRef.current);
+     if (
+-      (key === "Tab" || key === "ArrowRight") &&
++      // t3-extras: Space accepts; Tab goes to the thread list.
++      (key === " " || key === "ArrowRight") &&
+       acceptedSuggestion !== null &&
+       !menuIsActive &&
+       !event.shiftKey &&
 diff --git a/apps/web/src/components/sidebar/SidebarDraftBlock.tsx b/apps/web/src/components/sidebar/SidebarDraftBlock.tsx
 index 0a00a545..3a0dfba1 100644
 --- a/apps/web/src/components/sidebar/SidebarDraftBlock.tsx
@@ -643,6 +824,32 @@ index 6440a854..405b1c3c 100644
        event.ctrlKey ||
        event.metaKey ||
        event.shiftKey
+diff --git a/apps/web/src/lib/terminalFocus.ts b/apps/web/src/lib/terminalFocus.ts
+index 20973b61..9c8640b8 100644
+--- a/apps/web/src/lib/terminalFocus.ts
++++ b/apps/web/src/lib/terminalFocus.ts
+@@ -132,12 +132,21 @@ export function focusTerminalOnNavigation(threadRef: ScopedThreadRef, terminalId
+   focusTerminal(threadRef, terminalId);
+ }
+ 
++// t3-extras: Enter in the sidebar list always opens a thread ready to write, even when its terminal
++// had the focus last. The request expires in case the thread never opens.
++let composerRequestedAt = Number.NEGATIVE_INFINITY;
++export function enterNextThreadInComposer(): void {
++  composerRequestedAt = performance.now();
++}
++
+ /** Restores composer or terminal focus; explicit terminal navigation takes precedence. */
+ export function restoreFocusOnThreadEnter(
+   threadRef: ScopedThreadRef,
+   content: { readonly root: HTMLElement; readonly focusComposer: () => void },
+ ): () => void {
+   const threadKey = scopedThreadKey(threadRef);
++  if (performance.now() - composerRequestedAt < 5_000) lastThreadFocus.set(threadKey, "composer");
++  composerRequestedAt = Number.NEGATIVE_INFINITY;
+   const requestedByHandler =
+     navigationRequestThreadKey === threadKey ||
+     (lastEnteredThreadByRoot.get(content.root) === threadKey &&
 diff --git a/apps/web/src/shortcuts/commandPaletteCommands.ts b/apps/web/src/shortcuts/commandPaletteCommands.ts
 index b0ea1c46..ff38948d 100644
 --- a/apps/web/src/shortcuts/commandPaletteCommands.ts
