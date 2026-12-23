@@ -1,0 +1,283 @@
+diff --git a/apps/web/src/components/AppRouteModal.tsx b/apps/web/src/components/AppRouteModal.tsx
+index dac9676c..149b8160 100644
+--- a/apps/web/src/components/AppRouteModal.tsx
++++ b/apps/web/src/components/AppRouteModal.tsx
+@@ -14,7 +14,7 @@ import {
+ import { getCommandPaletteOpener } from "../commandPaletteStore";
+ import { useNativeTitlebarHeight } from "../lib/windowControlsOverlay";
+ import { requestWorkspaceContentFocus, requestWorkspaceFocus } from "../lib/workspaceFocus";
+-import { useCloseAppModal } from "./sidebar/mainAppLocation";
++import { CLOSE_APP_MODAL_EVENT, useCloseAppModal } from "./sidebar/mainAppLocation";
+ import { GlobalVoiceInputIndicator } from "./chat/GlobalVoiceInputIndicator";
+ import { Button } from "./ui/button";
+ import { DialogBackdrop } from "./ui/dialog";
+@@ -54,6 +54,19 @@ export function AppRouteModal({
+   // 1.5rem inset is shorter than the strip.
+   const nativeTitlebarHeight = useNativeTitlebarHeight();
+   const router = useRouter();
++  const ownActionsRef = useRef<DialogPrimitive.Root.Actions | null>(null);
++  const modalActionsRef = actionsRef ?? ownActionsRef;
++  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- closes on the shortcut that opened the page; an open editor keeps its draft
++  useEffect(() => {
++    const close = () => {
++      const popups = document.querySelectorAll(
++        '[role="dialog"]:not([data-app-modal]), [role="alertdialog"]',
++      );
++      if (popups.length === 0) modalActionsRef.current?.close();
++    };
++    window.addEventListener(CLOSE_APP_MODAL_EVENT, close);
++    return () => window.removeEventListener(CLOSE_APP_MODAL_EVENT, close);
++  }, [modalActionsRef]);
+   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- popups opened before a keyboard shortcut opened the modal would stay drawn above it
+   useEffect(closeOpenPopups, []);
+   // Leaving the page without closing (Navigation: Back) unmounts a focused field during a
+@@ -75,7 +88,7 @@ export function AppRouteModal({
+   return (
+     <DialogPrimitive.Root
+       open={open}
+-      actionsRef={actionsRef}
++      actionsRef={modalActionsRef}
+       // Portaled layers outside this tree (toasts, Clerk, confirm dialogs) are not backdrop presses.
+       disablePointerDismissal
+       onOpenChange={(nextOpen, eventDetails) => {
+diff --git a/apps/web/src/components/AppSidebarLayout.tsx b/apps/web/src/components/AppSidebarLayout.tsx
+index a1431069..fb8a30f6 100644
+--- a/apps/web/src/components/AppSidebarLayout.tsx
++++ b/apps/web/src/components/AppSidebarLayout.tsx
+@@ -230,6 +230,9 @@ const MODIFIER_KEYS = new Set(["Alt", "Control", "Meta", "Shift"]);
+ // A held key undoes once. Module state: undoing an archive navigates, and the
+ // hold must survive whatever that re-renders.
+ let heldUndoKey: string | null = null;
++// t3-extras: the settle key pressed again right after settling reopens that thread.
++let settledByLastKey = false;
++let settledFromHref: string | null = null;
+ 
+ // Undoes the thread actions in the sidebar's notice. Settings and Usage own
+ // mod+z while open. Captured so mod+z reaches it before the composer's own
+@@ -259,7 +262,8 @@ function registerThreadUndoCommands(
+           event,
+           appAtomRegistry.get(primaryServerKeybindingsAtom),
+           {
+-            matchCommand: (candidate) => candidate === "thread.undo",
++            matchCommand: (candidate) =>
++              candidate === "thread.undo" || candidate === "thread.settle",
+             readContext: () => ({
+               terminalFocus: isTerminalFocused(),
+               previewFocus: isPreviewFocused(),
+@@ -272,6 +276,24 @@ function registerThreadUndoCommands(
+             }),
+           },
+         );
++        const settledJustNow = settledByLastKey && threadUndoClaimsShortcut();
++        if (!MODIFIER_KEYS.has(event.key)) settledByLastKey = command === "thread.settle";
++        const settledHref = settledFromHref;
++        if (command === "thread.settle") settledFromHref = router.state.location.href;
++        if (
++          command === "thread.settle" &&
++          settledJustNow &&
++          !isCommandPaletteOpen() &&
++          !isModelPickerOpen() &&
++          undoLatestThreadAction()
++        ) {
++          settledByLastKey = false;
++          if (settledHref !== null) void router.navigate({ href: settledHref });
++          heldUndoKey = event.code;
++          event.preventDefault();
++          event.stopPropagation();
++          return true;
++        }
+         if (command !== "thread.undo") {
+           if (!MODIFIER_KEYS.has(event.key)) releaseThreadUndoShortcut();
+           return false;
+diff --git a/apps/web/src/components/chat/ChatHeader.tsx b/apps/web/src/components/chat/ChatHeader.tsx
+index 80eb2b4a..fba52dc8 100644
+--- a/apps/web/src/components/chat/ChatHeader.tsx
++++ b/apps/web/src/components/chat/ChatHeader.tsx
+@@ -20,6 +20,7 @@ import { ChevronDownIcon } from "lucide-react";
+ import {
+   memo,
+   useEffect,
++  useEffectEvent,
+   useRef,
+   useState,
+   type KeyboardEvent as ReactKeyboardEvent,
+@@ -37,6 +38,11 @@ import { useProjectIconFallbacks } from "../../state/projects";
+ import { threadEnvironment } from "../../state/threads";
+ import { canShareWithGuestAtom } from "./guestShareAvailability";
+ import { shortcutLabelForCommand } from "../../keybindings";
++import { useOwnerWindow } from "../../lib/ownerWindow";
++import { isTerminalFocused } from "../../lib/terminalFocus";
++import { isCommandPaletteOpen } from "../../commandPaletteBus";
++import { TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR } from "./composerFocusRedirect";
++import { isSideChatShortcutTarget } from "./useChatShortcuts";
+ import { primaryServerKeybindingsAtom } from "../../state/server";
+ import { useAtomValue } from "@effect/atom-react";
+ import { useOrchestrationCommand } from "../../state/use-orchestration-command";
+@@ -223,7 +229,7 @@ export const ChatHeader = memo(function ChatHeader({
+       }
+     });
+   };
+-  const { openMenu, closeMenu } = useThreadActionMenu({
++  const { openMenu, closeMenu, readMenu } = useThreadActionMenu({
+     threadRef: isServerThread ? activeThreadRef : null,
+     projectCwd: activeProjectCwd,
+     onStartRename: startRename,
+@@ -231,6 +237,50 @@ export const ChatHeader = memo(function ChatHeader({
+     canShareWithGuest,
+     shortcutLabel: (command) => shortcutLabelForCommand(keybindings, command),
+   });
++  // t3-extras: Ctrl+Option+Space snoozes the open thread, or wakes it. The server's keybinding list
++  // has no snooze command, so the key is fixed here instead of in Settings > Keybindings.
++  const ownerWindow = useOwnerWindow();
++  const handleSnoozeShortcut = useEffectEvent((event: KeyboardEvent) => {
++    if (event.code !== "Space" || !event.ctrlKey || !event.altKey) return;
++    if (event.metaKey || event.shiftKey || event.isComposing || event.defaultPrevented) return;
++    const header = breadcrumbContainerRef.current;
++    if (!isServerThread || !header?.checkVisibility() || header.closest("[inert]")) return;
++    const doc = ownerWindow.document;
++    if (
++      isTerminalFocused(doc) ||
++      isCommandPaletteOpen(ownerWindow) ||
++      isSideChatShortcutTarget(event.target) ||
++      doc.querySelector(TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR) !== null
++    )
++      return;
++    const menu = readMenu();
++    const api = readLocalApi();
++    if (!menu || !api) return;
++    event.preventDefault();
++    event.stopPropagation();
++    if (event.repeat) return;
++    if (menu.items.some((item) => item.id === "unsnooze")) {
++      void menu.run("unsnooze");
++      return;
++    }
++    const snooze = menu.items.find((item) => item.id === "snooze");
++    if (!snooze?.children) return;
++    if (snooze.disabled) {
++      toastManager.add({ type: "warning", title: gt`This thread cannot be snoozed right now` });
++      return;
++    }
++    const rect = (titleButtonRef.current ?? header).getBoundingClientRect();
++    void api.contextMenu
++      .show(snooze.children, { x: rect.left, y: rect.bottom + 4 }, "keyboard")
++      .then((action) => (action === null ? undefined : menu.run(action)))
++      .catch(() => undefined);
++  });
++  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- listens for the snooze key in the window that shows this chat
++  useEffect(() => {
++    const onKeyDown = (event: KeyboardEvent) => handleSnoozeShortcut(event);
++    ownerWindow.addEventListener("keydown", onKeyDown, true);
++    return () => ownerWindow.removeEventListener("keydown", onKeyDown, true);
++  }, [ownerWindow]);
+   const openMenuFromTitle = (event: ReactMouseEvent<HTMLButtonElement>) => {
+     if (isTrailingDoubleClick(event.detail)) return;
+     const rect = event.currentTarget.getBoundingClientRect();
+diff --git a/apps/web/src/components/sidebar/mainAppLocation.ts b/apps/web/src/components/sidebar/mainAppLocation.ts
+index c66671fc..0f829414 100644
+--- a/apps/web/src/components/sidebar/mainAppLocation.ts
++++ b/apps/web/src/components/sidebar/mainAppLocation.ts
+@@ -4,6 +4,9 @@ import { GUEST_PAGE_PATH } from "../../guestPage";
+ import { withoutAssistantCitationHash } from "../../lib/assistantCitationNavigation";
+ import { resolveThreadRouteTarget, type ThreadRouteTarget } from "../../threadRoutes";
+ 
++/** t3-extras: asks the open Settings or Usage modal to close as a keyboard close. */
++export const CLOSE_APP_MODAL_EVENT = "t3-extras:close-app-modal";
++
+ /** Settings and Usage open as modals over the last main-app view. */
+ export function isAppModalPage(pathname: string) {
+   return (
+diff --git a/apps/web/src/contextMenuFallback.ts b/apps/web/src/contextMenuFallback.ts
+index d2a11d3d..74ae4f41 100644
+--- a/apps/web/src/contextMenuFallback.ts
++++ b/apps/web/src/contextMenuFallback.ts
+@@ -345,11 +345,13 @@ export function showContextMenuFallback<T extends string>(
+     };
+ 
+     const onKeyDown = (event: KeyboardEvent) => {
++      // t3-extras: right after a shortcut opens the menu, its Ctrl or Option may still be down.
++      const allowsHeldModifiers =
++        source === "keyboard" && ["ArrowDown", "ArrowUp", "Enter"].includes(event.key);
+       if (
+         event.defaultPrevented ||
+         event.isComposing ||
+-        event.altKey ||
+-        event.ctrlKey ||
++        ((event.altKey || event.ctrlKey) && !allowsHeldModifiers) ||
+         event.metaKey
+       )
+         return;
+@@ -597,7 +599,10 @@ export function showContextMenuFallback<T extends string>(
+             button.style.background = isHighlighted
+               ? isLeafDestructive
+                 ? "color-mix(in srgb, var(--destructive) 10%, transparent)"
+-                : "var(--accent)"
++                : source === "keyboard"
++                  ? // t3-extras: the accent is nearly invisible on a pure black theme.
++                    "color-mix(in srgb, var(--foreground) 20%, transparent)"
++                  : "var(--accent)"
+               : "transparent";
+             button.style.color = isHighlighted
+               ? isLeafDestructive
+diff --git a/apps/web/src/shortcuts/commandPaletteCommands.ts b/apps/web/src/shortcuts/commandPaletteCommands.ts
+index b0ea1c46..ff38948d 100644
+--- a/apps/web/src/shortcuts/commandPaletteCommands.ts
++++ b/apps/web/src/shortcuts/commandPaletteCommands.ts
+@@ -8,6 +8,7 @@ import {
+ } from "../commandPaletteStore";
+ import { overlayModeForCommand } from "../components/CommandPalette.logic";
+ import { APPEARANCE_OPTIONS, notifyThemeSaveFailure } from "../components/CommandPaletteThemeItems";
++import { CLOSE_APP_MODAL_EVENT } from "../components/sidebar/mainAppLocation";
+ import { toggleThemeEditorForTheme } from "../components/settings/themeEditorStore";
+ import { toastManager } from "../components/ui/toast";
+ import { getThemeSnapshot, setAppearanceMode } from "../hooks/useTheme";
+@@ -68,6 +69,28 @@ export function installCommandPaletteCommands(
+     },
+   );
+ 
++  // t3-extras: Cmd+Option+R shows the scheduled tasks over the current page, and closes them.
++  // The server's keybinding list has no such command, so the key is fixed here.
++  const disposeScheduledTasks = registerCommands(
++    {},
++    {
++      capture: true,
++      when: isCommandPaletteShortcutEvent,
++      onKeyDown: (event) => {
++        if (event.code !== "KeyR" || !event.metaKey || !event.altKey) return false;
++        if (event.shiftKey || event.ctrlKey) return false;
++        consume(event);
++        if (event.repeat) return;
++        if (router.state.location.pathname === "/settings/scheduled-tasks") {
++          window.dispatchEvent(new Event(CLOSE_APP_MODAL_EVENT));
++          return;
++        }
++        dispatchCommandPalette({ _tag: "SetOpen", open: false });
++        void router.navigate({ to: "/settings/scheduled-tasks" });
++      },
++    },
++  );
++
+   const disposeCommands = registerCommands(
+     {
+       "appearance.cycle": (event) => {
+@@ -143,6 +166,7 @@ export function installCommandPaletteCommands(
+ 
+   return () => {
+     disposeEscape();
++    disposeScheduledTasks();
+     disposeCommands();
+   };
+ }
+diff --git a/packages/shared/src/keybindingMatching.ts b/packages/shared/src/keybindingMatching.ts
+index ba3abc51..f5747291 100644
+--- a/packages/shared/src/keybindingMatching.ts
++++ b/packages/shared/src/keybindingMatching.ts
+@@ -84,6 +84,8 @@ export function isMacPlatform(platform: string): boolean {
+ export function normalizeEventKey(key: string): string {
+   const normalized = key.toLowerCase();
+   if (normalized === "esc") return "escape";
++  // t3-extras: macOS types a no-break space for Option+Space.
++  if (normalized === String.fromCharCode(160)) return " ";
+   return normalized;
+ }
+ 

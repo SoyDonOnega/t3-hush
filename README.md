@@ -1,0 +1,45 @@
+# t3-adhd-approach
+
+A custom frontend for [T3 Code](https://github.com/pingdotgg/t3code): the normal interface plus a canvas and a few shortcuts so that jumping between threads costs less. T3 Code itself is not modified.
+
+This is an unofficial project. It is not affiliated with or endorsed by T3 Tools, Inc.
+
+## What it adds
+
+| Key | What it does |
+|---|---|
+| Ctrl+Option+Space | Snoozes the open thread or wakes it |
+| Your "settle" key, pressed again | Reopens the thread you just settled by mistake |
+| Cmd+Option+R | Opens and closes the scheduled tasks |
+
+It also lets you use Option+Space as a shortcut, makes keyboard menus visible on a black theme and adds [preview-canvas](https://github.com/zqkra/preview-canvas) by [@zqkra](https://github.com/zqkra): live pages and HTML designs side by side.
+
+## Install (macOS)
+
+You need T3 Code, Git, Node.js and Python 3.
+
+```sh
+git clone https://github.com/SoyDonOnega/t3-adhd-approach.git
+cd t3-adhd-approach
+./build.sh
+```
+
+Then in T3 Code choose **View → Use Custom Frontend…**, paste the full path of the `web` folder and choose **Trust and Use**. To go back, choose **View → Restore Bundled Frontend**.
+
+After T3 Code updates, run `git pull && ./build.sh` again.
+
+## What is inside
+
+| File | What it is |
+|---|---|
+| `patches/1-canvas.patch` | The canvas, adapted to the reviewed T3 Code version (web only) |
+| `patches/2-atajos.patch` | The shortcuts |
+| `build.sh` | Downloads the T3 Code source for your version, applies the patches and builds |
+| `upstream.json` | The exact versions the patches were reviewed against |
+| `watch.sh` | Reports when the authors publish something newer |
+
+New upstream code never comes in on its own: it is reviewed first and then the patches are updated.
+
+## Licences
+
+MIT. The licences of T3 Code and preview-canvas are in `licenses/`.
