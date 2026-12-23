@@ -966,7 +966,7 @@ index 00000000..2d827d72
 +  };
 +}
 diff --git a/apps/web/src/components/RightPanelTabs.tsx b/apps/web/src/components/RightPanelTabs.tsx
-index a30422e3..7b553120 100644
+index a30422e3..48c9bdd1 100644
 --- a/apps/web/src/components/RightPanelTabs.tsx
 +++ b/apps/web/src/components/RightPanelTabs.tsx
 @@ -25,6 +25,7 @@ import type {
@@ -1056,7 +1056,7 @@ index a30422e3..7b553120 100644
 +      return {
 +        id: profile.id,
 +        incognito,
-+        label: incognito ? msg("Incognito browser") : profile.name,
++        label: incognito ? msg("Incognito") : profile.name,
 +      };
 +    });
 +}
