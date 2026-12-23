@@ -6251,7 +6251,7 @@ index 67b11e60..6209e5fe 100644
      unsnoozeThread,
      pinThread,
 diff --git a/apps/web/src/index.css b/apps/web/src/index.css
-index ae43e5fc..02cd645c 100644
+index ae43e5fc..8587e735 100644
 --- a/apps/web/src/index.css
 +++ b/apps/web/src/index.css
 @@ -2376,6 +2376,16 @@ code {
@@ -6271,7 +6271,7 @@ index ae43e5fc..02cd645c 100644
  .chat-markdown strong {
    font-weight: 700;
  }
-@@ -2916,3 +2926,353 @@ code {
+@@ -2916,3 +2926,361 @@ code {
  .messages-timeline-scroll:focus-visible {
    outline: none;
  }
@@ -6511,6 +6511,14 @@ index ae43e5fc..02cd645c 100644
 +  &::after {
 +    height: 30%;
 +    opacity: 1;
++  }
++}
++/* A resting pointer does not light a section up: it would look like a second choice. */
++[data-settings-section]:hover:not([aria-current="page"], :focus-visible, [data-kept-focus]) {
++  background-color: transparent;
++  color: color-mix(in oklab, var(--contrast-sidebar-muted-foreground) 80%, transparent);
++  > svg {
++    color: var(--sidebar-icon-color);
 +  }
 +}
 +/* While another section is being chosen, only its arrow shows. */
