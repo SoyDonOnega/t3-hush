@@ -41,10 +41,22 @@ index dac9676c..149b8160 100644
        disablePointerDismissal
        onOpenChange={(nextOpen, eventDetails) => {
 diff --git a/apps/web/src/components/AppSidebarLayout.tsx b/apps/web/src/components/AppSidebarLayout.tsx
-index a1431069..03e12fdd 100644
+index a1431069..7ae5fa54 100644
 --- a/apps/web/src/components/AppSidebarLayout.tsx
 +++ b/apps/web/src/components/AppSidebarLayout.tsx
-@@ -10,8 +10,14 @@ import {
+@@ -1,5 +1,10 @@
+ import { useAtomValue } from "@effect/atom-react";
+-import { useGT } from "gt-react";
++import { msg, useGT, useMessages } from "gt-react";
++import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
++import {
++  isAtomCommandInterrupted,
++  squashAtomCommandFailure,
++} from "@t3tools/client-runtime/state/runtime";
+ import * as Schema from "effect/Schema";
+ import {
+   useEffect,
+@@ -10,8 +15,18 @@ import {
  } from "react";
  import { useLocation, useMatches, useRouter, type AnyRouter } from "@tanstack/react-router";
  
@@ -54,13 +66,17 @@ index a1431069..03e12fdd 100644
 +  requestWorkspaceContentFocus,
 +  workspaceAreaProps,
 +} from "../lib/workspaceFocus";
++import { useStableCallback } from "../hooks/useStableCallback";
++import { useThreadActions } from "../hooks/useThreadActions";
++import { buildThreadRouteParams } from "../threadRoutes";
++import { stackedThreadToast, toastManager } from "./ui/toast";
  import { isCommandPaletteOpen } from "../commandPaletteBus";
 +import { readIssueListPreferences } from "./issue/issueListPreferences";
 +import { readPullRequestListPreferences } from "./pullRequest/pullRequestListPreferences";
  import { isElectron } from "../env";
  import {
    releaseThreadUndoShortcut,
-@@ -27,7 +33,7 @@ import {
+@@ -27,7 +42,7 @@ import {
  } from "../keybindings";
  import { isEditableFocused } from "../lib/editableFocus";
  import { isPreviewFocused } from "../lib/previewFocus";
@@ -69,52 +85,7 @@ index a1431069..03e12fdd 100644
  import { isModelPickerOpen } from "../modelPickerVisibility";
  import { isRightPanelOpen, selectActiveRightPanel, useRightPanelStore } from "../rightPanelStore";
  import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
-@@ -230,6 +236,9 @@ const MODIFIER_KEYS = new Set(["Alt", "Control", "Meta", "Shift"]);
- // A held key undoes once. Module state: undoing an archive navigates, and the
- // hold must survive whatever that re-renders.
- let heldUndoKey: string | null = null;
-+// t3-extras: the settle key pressed again right after settling reopens that thread.
-+let settledByLastKey = false;
-+let settledFromHref: string | null = null;
- 
- // Undoes the thread actions in the sidebar's notice. Settings and Usage own
- // mod+z while open. Captured so mod+z reaches it before the composer's own
-@@ -259,7 +268,8 @@ function registerThreadUndoCommands(
-           event,
-           appAtomRegistry.get(primaryServerKeybindingsAtom),
-           {
--            matchCommand: (candidate) => candidate === "thread.undo",
-+            matchCommand: (candidate) =>
-+              candidate === "thread.undo" || candidate === "thread.settle",
-             readContext: () => ({
-               terminalFocus: isTerminalFocused(),
-               previewFocus: isPreviewFocused(),
-@@ -272,6 +282,24 @@ function registerThreadUndoCommands(
-             }),
-           },
-         );
-+        const settledJustNow = settledByLastKey && threadUndoClaimsShortcut();
-+        if (!MODIFIER_KEYS.has(event.key)) settledByLastKey = command === "thread.settle";
-+        const settledHref = settledFromHref;
-+        if (command === "thread.settle") settledFromHref = router.state.location.href;
-+        if (
-+          command === "thread.settle" &&
-+          settledJustNow &&
-+          !isCommandPaletteOpen() &&
-+          !isModelPickerOpen() &&
-+          undoLatestThreadAction()
-+        ) {
-+          settledByLastKey = false;
-+          if (settledHref !== null) void router.navigate({ href: settledHref });
-+          heldUndoKey = event.code;
-+          event.preventDefault();
-+          event.stopPropagation();
-+          return true;
-+        }
-         if (command !== "thread.undo") {
-           if (!MODIFIER_KEYS.has(event.key)) releaseThreadUndoShortcut();
-           return false;
-@@ -318,6 +346,132 @@ function registerAppShellCommands(router: AnyRouter, shellElement: Element): ()
+@@ -318,12 +333,161 @@ function registerAppShellCommands(router: AnyRouter, shellElement: Element): ()
    };
  }
  
@@ -247,7 +218,36 @@ index a1431069..03e12fdd 100644
  function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
    const gt = useGT();
    const router = useRouter();
-@@ -336,6 +490,9 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
+   const usagePageOpen = useLocation({ select: (location) => location.pathname === "/usage" });
+   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
+   const { toggleSidebar } = useSidebar();
++  const { reopenLastSettledThread } = useThreadActions();
++  const messages = useMessages();
++  const onReopenSettled = useStableCallback(() => {
++    const reopened = reopenLastSettledThread();
++    if (reopened === null) return;
++    void reopened.result.then((result) => {
++      if (result._tag !== "Failure" || isAtomCommandInterrupted(result)) return;
++      toastManager.add(
++        stackedThreadToast({
++          type: "error",
++          title: messages(msg("Failed to un-settle thread")),
++          description:
++            thrownErrorMessage(squashAtomCommandFailure(result), messages) ??
++            messages(msg("An error occurred.")),
++        }),
++      );
++    });
++    enterNextThreadInComposer();
++    void router.navigate({
++      to: "/$environmentId/$threadId",
++      params: buildThreadRouteParams(reopened.threadRef),
++    });
++  });
+   const mobileSidebarSheetMounted = useMobileSidebarSheetMounted();
+   const isSidebarVisible = useSidebarVisibility();
+   const environmentIdentificationMode = useEnvironmentIdentificationMode();
+@@ -336,6 +500,9 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
    useEffect(() => {
      // A hidden sidebar would still save the toggle, so the shortcut does nothing without one.
      if (!showSidebar) return;
@@ -257,10 +257,26 @@ index a1431069..03e12fdd 100644
      const onKeyDown = (event: KeyboardEvent) => {
        if (event.defaultPrevented) return;
        if (
-@@ -344,6 +501,74 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
+@@ -344,6 +511,90 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
        ) {
          return;
        }
++      if (
++        event.key.toLowerCase() === "z" &&
++        event.ctrlKey &&
++        !event.metaKey &&
++        !event.altKey &&
++        !event.shiftKey &&
++        // In a terminal, Control+Z suspends the running program.
++        !isTerminalFocused()
++      ) {
++        event.preventDefault();
++        event.stopPropagation();
++        if (!event.repeat && document.querySelector("[data-app-modal]") === null) {
++          onReopenSettled();
++        }
++        return;
++      }
 +      if (
 +        event.metaKey &&
 +        !event.altKey &&
@@ -332,7 +348,7 @@ index a1431069..03e12fdd 100644
        if (
          isRichTextBoldShortcut(event, window.getSelection()) &&
          event.target instanceof HTMLElement &&
-@@ -370,12 +595,39 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
+@@ -370,15 +621,42 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
        toggleSidebar();
      };
  
@@ -371,7 +387,11 @@ index a1431069..03e12fdd 100644
 +      window.removeEventListener("keydown", onUnusedTab);
        unsubscribe?.();
      };
-   }, [keybindings, router, showSidebar, toggleSidebar, usagePageOpen]);
+-  }, [keybindings, router, showSidebar, toggleSidebar, usagePageOpen]);
++  }, [keybindings, onReopenSettled, router, showSidebar, toggleSidebar, usagePageOpen]);
+ 
+   // The control lives as long as the shell, so it carries the shell's commands. Created
+   // once so re-renders never re-register them.
 diff --git a/apps/web/src/components/ThreadHoverCard.tsx b/apps/web/src/components/ThreadHoverCard.tsx
 index 8a5c4a33..8e84a000 100644
 --- a/apps/web/src/components/ThreadHoverCard.tsx
@@ -542,6 +562,37 @@ index 8430972d..7afc2730 100644
        acceptedSuggestion !== null &&
        !menuIsActive &&
        !event.shiftKey &&
+diff --git a/apps/web/src/components/chat/useThreadLifecycle.tsx b/apps/web/src/components/chat/useThreadLifecycle.tsx
+index b354366c..5cafa9d7 100644
+--- a/apps/web/src/components/chat/useThreadLifecycle.tsx
++++ b/apps/web/src/components/chat/useThreadLifecycle.tsx
+@@ -1,4 +1,5 @@
+ import { type M, msg, useGT, useMessages } from "gt-react";
++import { forgetSettled } from "../../lib/settledHistory";
+ import { errorDisplayMessage, thrownErrorMessage } from "@t3tools/client-runtime/errors";
+ import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
+ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+@@ -268,6 +269,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
+     if (!activeThreadRef || !threadTriagePermitted(activeThreadRef.environmentId)) return;
+     const threadKey = scopedThreadKey(activeThreadRef);
+     setUnsettlingThreadKey(threadKey);
++    forgetSettled(activeThreadRef);
+     // Commands settle into a result, so this always runs.
+     const result = await unsettleThreadMutation({
+       environmentId: activeThreadRef.environmentId,
+@@ -748,10 +750,8 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
+       if (!threadTriagePermitted(environmentId)) return false;
+       // A held key would toggle back on every repeat; act on the first press only.
+       if (event.repeat || !activeThreadShell || !activeThreadRef || !serverConfigLoaded) return;
+-      if (activeThreadSettled) {
+-        void handleUnsettleActiveThread();
+-        return;
+-      }
++      // t3-extras: this key only settles; Control+Z brings threads back.
++      if (activeThreadSettled) return;
+       if (settleAndAdvance(activeThreadRef)) return;
+       void settleThread(activeThreadRef).then(
+         toastThreadActionFailure(messages(msg("Failed to settle thread"))),
 diff --git a/apps/web/src/components/sidebar/SidebarDraftBlock.tsx b/apps/web/src/components/sidebar/SidebarDraftBlock.tsx
 index 0a00a545..3a0dfba1 100644
 --- a/apps/web/src/components/sidebar/SidebarDraftBlock.tsx
@@ -647,6 +698,18 @@ index c66671fc..0f829414 100644
  /** Settings and Usage open as modals over the last main-app view. */
  export function isAppModalPage(pathname: string) {
    return (
+diff --git a/apps/web/src/components/threadActionMenu.logic.ts b/apps/web/src/components/threadActionMenu.logic.ts
+index 67aee61e..5061bdde 100644
+--- a/apps/web/src/components/threadActionMenu.logic.ts
++++ b/apps/web/src/components/threadActionMenu.logic.ts
+@@ -255,7 +255,6 @@ export function buildGroupMenuItems(
+ export const THREAD_ACTION_SHORTCUTS: Partial<Record<ThreadActionMenuId, KeybindingCommand>> = {
+   popout: "thread.popout",
+   settle: "thread.settle",
+-  unsettle: "thread.settle",
+   pin: "thread.pin",
+   unpin: "thread.pin",
+   "regenerate-title": "thread.regenerateTitle",
 diff --git a/apps/web/src/components/ui/command.tsx b/apps/web/src/components/ui/command.tsx
 index 614ebcd1..45dfa6bd 100644
 --- a/apps/web/src/components/ui/command.tsx
@@ -690,6 +753,74 @@ index d2a11d3d..07645b39 100644
                : "transparent";
              button.style.color = isHighlighted
                ? isLeafDestructive
+diff --git a/apps/web/src/hooks/useThreadActions.ts b/apps/web/src/hooks/useThreadActions.ts
+index 67b11e60..6209e5fe 100644
+--- a/apps/web/src/hooks/useThreadActions.ts
++++ b/apps/web/src/hooks/useThreadActions.ts
+@@ -72,6 +72,7 @@ import { formatWorktreePathForDisplay, getOrphanedWorktreePathForThread } from "
+ import { stackedThreadToast, toastManager } from "../components/ui/toast";
+ import { useClientSettings } from "./useSettings";
+ import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
++import { forgetSettled, rememberSettled, takeLastSettled } from "../lib/settledHistory";
+ import { showThreadUndoNotice } from "./showThreadUndoNotice";
+ import { useAtomCommand } from "../state/use-atom-command";
+ import { threadTriagePermitted, useOrchestrationCommand } from "../state/use-orchestration-command";
+@@ -911,6 +912,7 @@ export function useThreadActions() {
+       );
+     }
+     ThreadUndo.invalidate("settle", scopedThreadKey(target));
++    forgetSettled(target);
+     // reason "user" pins active until real activity, suppressing auto-settle.
+     return unsettleThreadMutation({
+       environmentId: target.environmentId,
+@@ -1022,12 +1024,15 @@ export function useThreadActions() {
+     ThreadUndo.invalidate("pin", scopedThreadKey(target));
+     ThreadUndo.invalidate("snooze", scopedThreadKey(target));
+     const action = ThreadUndo.begin("settle", scopedThreadKey(target));
++    // Saved before the server answers, so Control+Z works right after settling.
++    if (resolved?.thread.settledOverride !== "settled") rememberSettled(target, undoPlan);
+     const result = await settleThreadMutation({
+       environmentId: target.environmentId,
+       input: { threadId: target.threadId },
+     });
+     if (result._tag !== "Success") {
+       action.finish();
++      forgetSettled(target);
+       return result;
+     }
+     if (wokeAt !== null) {
+@@ -1042,6 +1047,23 @@ export function useThreadActions() {
+     return result;
+   };
+ 
++  /** t3-extras: reopens the thread settled last and returns it, or null when none is left. */
++  const reopenLastSettledThread = (): {
++    readonly threadRef: ScopedThreadRef;
++    readonly result: ReturnType<typeof runUndoPlan>;
++  } | null => {
++    const entry = takeLastSettled((candidate) => {
++      const shell = readThreadShell(candidate);
++      // The list can lag a moment behind a thread that was settled just now.
++      return (
++        shell !== null && (shell.settledOverride === "settled" || Date.now() - candidate.at < 5_000)
++      );
++    });
++    if (entry === null) return null;
++    const threadRef = { environmentId: entry.environmentId, threadId: entry.threadId };
++    return { threadRef, result: runUndoPlan(threadRef, entry.plan) };
++  };
++
+   const requestUnpinConfirmation = (message: string) => {
+     const localApi = readLocalApi();
+     return requestThreadUnpinConfirmation({
+@@ -1251,6 +1273,7 @@ export function useThreadActions() {
+     confirmAndDeleteThread,
+     settleThread,
+     unsettleThread,
++    reopenLastSettledThread,
+     snoozeThread,
+     unsnoozeThread,
+     pinThread,
 diff --git a/apps/web/src/index.css b/apps/web/src/index.css
 index ae43e5fc..642c958a 100644
 --- a/apps/web/src/index.css
@@ -805,6 +936,109 @@ index ae43e5fc..642c958a 100644
 +  [data-sidebar-row]:has([data-row-title]) {
 +    --row-mark-ease: 0s;
 +  }
++}
+diff --git a/apps/web/src/lib/settledHistory.test.ts b/apps/web/src/lib/settledHistory.test.ts
+new file mode 100644
+index 00000000..c4190024
+--- /dev/null
++++ b/apps/web/src/lib/settledHistory.test.ts
+@@ -0,0 +1,32 @@
++import { EnvironmentId, ThreadId } from "@t3tools/contracts";
++import { beforeEach, expect, it, vi } from "vite-plus/test";
++
++import { forgetSettled, rememberSettled, takeLastSettled } from "./settledHistory";
++
++const ref = (id: string) => ({
++  environmentId: EnvironmentId.make("env"),
++  threadId: ThreadId.make(id),
++});
++const plan = [{ action: "unsettle" }] as const;
++const take = () => takeLastSettled(() => true)?.threadId ?? null;
++
++beforeEach(() => {
++  const saved = new Map<string, string>();
++  vi.stubGlobal("localStorage", {
++    getItem: (key: string) => saved.get(key) ?? null,
++    setItem: (key: string, value: string) => saved.set(key, value),
++  });
++});
++
++it("brings threads back one at a time, newest first", () => {
++  for (const id of ["a", "b", "c"]) rememberSettled(ref(id), plan);
++  expect([take(), take(), take(), take()]).toEqual(["c", "b", "a", null]);
++});
++
++it("keeps one entry per thread and skips the ones already open", () => {
++  for (const id of ["a", "b", "a", "c"]) rememberSettled(ref(id), plan);
++  forgetSettled(ref("c"));
++  expect(take()).toBe("a");
++  rememberSettled(ref("gone"), plan);
++  expect(takeLastSettled((entry) => entry.threadId !== "gone")?.threadId).toBe("b");
++});
+diff --git a/apps/web/src/lib/settledHistory.ts b/apps/web/src/lib/settledHistory.ts
+new file mode 100644
+index 00000000..b971c62f
+--- /dev/null
++++ b/apps/web/src/lib/settledHistory.ts
+@@ -0,0 +1,59 @@
++import type { ScopedThreadRef } from "@t3tools/contracts";
++import type * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
++
++/**
++ * t3-extras: the threads the user settled, oldest first, so Control+Z brings them back one at a
++ * time. Kept in this browser profile, so it survives a reload or a restart of the app.
++ */
++export interface SettledEntry {
++  readonly environmentId: ScopedThreadRef["environmentId"];
++  readonly threadId: ScopedThreadRef["threadId"];
++  readonly plan: ThreadUndo.ThreadUndoPlan;
++  readonly at: number;
++}
++
++const STORAGE_KEY = "t3-extras:settled-history:v1";
++const LIMIT = 100;
++
++function read(): SettledEntry[] {
++  try {
++    const saved: unknown = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "[]");
++    return Array.isArray(saved) ? (saved as SettledEntry[]) : [];
++  } catch {
++    return [];
++  }
++}
++
++function write(entries: ReadonlyArray<SettledEntry>) {
++  try {
++    localStorage.setItem(STORAGE_KEY, JSON.stringify(entries.slice(-LIMIT)));
++  } catch {
++    // Without storage there is only nothing to bring back.
++  }
++}
++
++const isSame = (entry: SettledEntry, ref: ScopedThreadRef) =>
++  entry.environmentId === ref.environmentId && entry.threadId === ref.threadId;
++
++export function rememberSettled(ref: ScopedThreadRef, plan: ThreadUndo.ThreadUndoPlan) {
++  write([
++    ...read().filter((entry) => !isSame(entry, ref)),
++    { environmentId: ref.environmentId, threadId: ref.threadId, plan, at: Date.now() },
++  ]);
++}
++
++export function forgetSettled(ref: ScopedThreadRef) {
++  const entries = read();
++  if (entries.some((entry) => isSame(entry, ref))) {
++    write(entries.filter((entry) => !isSame(entry, ref)));
++  }
++}
++
++/** Takes the newest entry that `canReopen` accepts and drops the ones above it. */
++export function takeLastSettled(canReopen: (entry: SettledEntry) => boolean): SettledEntry | null {
++  const entries = read();
++  let entry = entries.pop();
++  while (entry && !canReopen(entry)) entry = entries.pop();
++  write(entries);
++  return entry ?? null;
 +}
 diff --git a/apps/web/src/lib/sidebarTree.ts b/apps/web/src/lib/sidebarTree.ts
 index 6440a854..405b1c3c 100644

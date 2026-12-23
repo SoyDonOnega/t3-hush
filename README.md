@@ -9,7 +9,7 @@ This is an unofficial project. It is not affiliated with or endorsed by T3 Tools
 | Key | What it does |
 |---|---|
 | Ctrl+Option+Space | Snoozes the open thread or wakes it |
-| Your "settle" key, pressed again | Reopens the thread you just settled by mistake |
+| Ctrl+Z | Reopens the last thread you settled. Press it again to go further back. The settle key only settles |
 | Cmd+Option+R | Opens and closes the scheduled tasks |
 | Tab | Selects the open thread in the list: arrow keys to move, Enter to open it and write, Tab or Esc to go back to the message box. Option+Tab does the same from a terminal |
 | Space | Accepts the suggested prompt when the message box is empty |
