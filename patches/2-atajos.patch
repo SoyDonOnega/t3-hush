@@ -832,10 +832,30 @@ index a1431069..efdb8b7f 100644
                side="left"
                collapsible="offcanvas"
 diff --git a/apps/web/src/components/ChatView.tsx b/apps/web/src/components/ChatView.tsx
-index 5985f205..e8bfce24 100644
+index 5985f205..aa2f574a 100644
 --- a/apps/web/src/components/ChatView.tsx
 +++ b/apps/web/src/components/ChatView.tsx
-@@ -2060,11 +2060,7 @@ export default function ChatView(props: ChatViewProps) {
+@@ -400,6 +400,7 @@ import {
+ import type { ExpandedImagePreview } from "./chat/ExpandedImagePreview";
+ import { ThreadDetailsPanel } from "./chat/ThreadDetailsPanel";
+ import { NoActiveThreadState } from "./NoActiveThreadState";
++import { publishThreadUsageModel } from "./sidebar/threadUsageModel";
+ import {
+   offersWorkspaceModes,
+   resolveEffectiveEnvMode,
+@@ -1740,6 +1741,11 @@ export default function ChatView(props: ChatViewProps) {
+       composerModelSelectionApplies ? composerSelectedModelSelection : null,
+       activeThread?.modelSelection,
+     ].find((selection) => selection?.instanceId === activeProviderInstanceId)?.model ?? null;
++  const publishedUsageDriver = embedded || poppedOut ? undefined : activeProviderStatus?.driver;
++  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the sidebar, outside this tree, which model the open thread uses
++  useEffect(() => {
++    if (publishedUsageDriver) publishThreadUsageModel(publishedUsageDriver, activeUsageModel);
++  }, [publishedUsageDriver, activeUsageModel]);
+   const conversationProviderStatus =
+     providerStatuses.find((status) => status.instanceId === activeRuntime?.providerInstanceId) ??
+     activeProviderStatus;
+@@ -2060,11 +2066,7 @@ export default function ChatView(props: ChatViewProps) {
      transitionGroupRef: draftHeroTransitionGroupRef,
      composerAnchorRef: draftHeroComposerAnchorRef,
      captureComposerRect: captureDraftHeroComposerRect,
@@ -848,7 +868,7 @@ index 5985f205..e8bfce24 100644
    const turnDiffSummaries = useThreadCheckpointSummaries(routeThreadDetailRef);
    // The revert dialog reads only checkpoints, which keep their identity through tool updates.
    const checkpoints = serverProjection?.checkpoints;
-@@ -4441,7 +4437,7 @@ export default function ChatView(props: ChatViewProps) {
+@@ -4441,7 +4443,7 @@ export default function ChatView(props: ChatViewProps) {
                    className="group/composer-stack pointer-events-auto relative z-10 mx-auto w-full max-w-(--chat-content-max-width)"
                  >
                    {isDraftHeroState ? (
@@ -857,7 +877,7 @@ index 5985f205..e8bfce24 100644
                        <div
                          // The dictation level pill floats in the same spot, so the headline steps up for it.
                          className="pb-4 group-has-data-[composer-shoulder-tab]/composer-stack:pb-0 group-has-data-[chat-composer-dictation-pill]/composer-stack:pb-14"
-@@ -4470,8 +4466,9 @@ export default function ChatView(props: ChatViewProps) {
+@@ -4470,8 +4472,9 @@ export default function ChatView(props: ChatViewProps) {
                    >
                      <ChildThreadApprovals threadRef={activeThreadRef} />
                      <div className="relative">
@@ -868,7 +888,7 @@ index 5985f205..e8bfce24 100644
                            inert={queuedRunEdit.isSaving}
                            aria-busy={queuedRunEdit.isSaving}
                          >
-@@ -4618,9 +4615,8 @@ export default function ChatView(props: ChatViewProps) {
+@@ -4618,9 +4621,8 @@ export default function ChatView(props: ChatViewProps) {
                                    (activeThreadShell ?? activeThread)?.pullRequests
                                  }
                                  onComposerOverlayHeightChange={publishComposerOverlayHeightStable}
@@ -880,7 +900,7 @@ index 5985f205..e8bfce24 100644
                                  promptRef={promptRef}
                                  composerImagesRef={composerImagesRef}
                                  composerFilesRef={composerFilesRef}
-@@ -4680,7 +4676,8 @@ export default function ChatView(props: ChatViewProps) {
+@@ -4680,7 +4682,8 @@ export default function ChatView(props: ChatViewProps) {
                              className="relative z-0"
                            >
                              {showComposerContextStrip && (
@@ -4730,6 +4750,38 @@ index 1095b5f5..bdbd06b8 100644
 +  first.focus({ preventScroll: true });
 +  return true;
 +}
+diff --git a/apps/web/src/components/sidebar/LimitLine.tsx b/apps/web/src/components/sidebar/LimitLine.tsx
+new file mode 100644
+index 00000000..035baa59
+--- /dev/null
++++ b/apps/web/src/components/sidebar/LimitLine.tsx
+@@ -0,0 +1,26 @@
++import { usageLimitDisplayPercent } from "@t3tools/shared/usageLimits";
++
++import { cn } from "../../lib/utils";
++
++/** What is left of a limit, as a thin bar. */
++export function LimitLine({
++  left,
++  showUsed,
++  className,
++}: {
++  readonly left: number;
++  readonly showUsed: boolean;
++  readonly className: string;
++}) {
++  return (
++    <span className={cn("block w-full overflow-hidden rounded-full bg-foreground/12", className)}>
++      <span
++        className={cn(
++          "block h-full rounded-full transition-[width] duration-500 motion-reduce:transition-none",
++          left <= 10 ? "bg-error" : left <= 20 ? "bg-warning" : "bg-foreground/70",
++        )}
++        style={{ width: `${usageLimitDisplayPercent(left, showUsed)}%` }}
++      />
++    </span>
++  );
++}
 diff --git a/apps/web/src/components/sidebar/SidebarChrome.tsx b/apps/web/src/components/sidebar/SidebarChrome.tsx
 index 28c7d064..679141c9 100644
 --- a/apps/web/src/components/sidebar/SidebarChrome.tsx
@@ -5144,26 +5196,23 @@ index ed3a4eb7..11906c44 100644
                isFileDragOver && "ring-1 ring-inset ring-primary/70",
 diff --git a/apps/web/src/components/sidebar/SidebarUsageLimits.tsx b/apps/web/src/components/sidebar/SidebarUsageLimits.tsx
 new file mode 100644
-index 00000000..ee2908ef
+index 00000000..5ef439b3
 --- /dev/null
 +++ b/apps/web/src/components/sidebar/SidebarUsageLimits.tsx
-@@ -0,0 +1,298 @@
+@@ -0,0 +1,152 @@
 +import { useAtomValue } from "@effect/atom-react";
 +import { refreshUsageLimits } from "@t3tools/client-runtime/state/usage";
 +import {
 +  collectLimitAccounts,
 +  collectLimitPools,
 +  displayLimitWindows,
-+  type LimitPool,
-+  type LimitPoolWindow,
 +  usageLimitDisplayPercent,
-+  windowLimitsModel,
 +} from "@t3tools/shared/usageLimits";
-+import { collectLimitNotices, formatResetsIn } from "@t3tools/shared/usageLimitsCopy";
++import { collectLimitNotices } from "@t3tools/shared/usageLimitsCopy";
 +import { useNavigate } from "@tanstack/react-router";
-+import { T, useGT, useMessages } from "gt-react";
++import { useGT, useMessages } from "gt-react";
 +import { ChartNoAxesColumnIcon } from "lucide-react";
-+import { useEffect, useEffectEvent, useRef, useState } from "react";
++import { useEffect, useEffectEvent, useState } from "react";
 +
 +import { useNowMinute } from "../../hooks/useNowMinute";
 +import { useClientSettings } from "../../hooks/useSettings";
@@ -5173,53 +5222,12 @@ index 00000000..ee2908ef
 +import { serverEnvironment } from "../../state/server";
 +import { useAtomCommand } from "../../state/use-atom-command";
 +import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
-+import { InlineButton } from "../ui/button";
-+import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 +import { SidebarMenuButton, SidebarMenuItem } from "../ui/sidebar";
-+import { PROVIDER_PRESENTATION } from "../usage/usageProviders";
++import { LimitLine } from "./LimitLine";
++import { useThreadUsageModel } from "./threadUsageModel";
++import { UsageLimitsDialog } from "./UsageLimitsDialog";
 +import { registerUsageLimitsToggle } from "./usageLimitsToggle";
-+
-+/** Agents drawn in the bar; with more, the ones closest to their limit stay. */
-+const MAX_IN_BAR = 4;
-+
-+function agentName(driver: LimitPool["driver"]): string {
-+  return (
-+    Object.values(PROVIDER_PRESENTATION).find((entry) => entry.driverKind === driver)?.label ??
-+    String(driver)
-+  );
-+}
-+
-+/** The bar has the agent's own two windows; a limit of one model stays in the small window. */
-+const barWindows = (windows: readonly LimitPoolWindow[]) => {
-+  const own = windows.filter((window) => windowLimitsModel(window, null));
-+  return (own.length > 0 ? own : windows).slice(0, 2);
-+};
-+
-+const tightest = (windows: readonly LimitPoolWindow[]) =>
-+  Math.min(100, ...windows.map((window) => window.remainingPercent));
-+
-+function LimitLine({
-+  window,
-+  showUsed,
-+  className,
-+}: {
-+  window: LimitPoolWindow;
-+  showUsed: boolean;
-+  className: string;
-+}) {
-+  const left = window.remainingPercent;
-+  return (
-+    <span className={cn("block w-full overflow-hidden rounded-full bg-foreground/12", className)}>
-+      <span
-+        className={cn(
-+          "block h-full rounded-full transition-[width] duration-500 motion-reduce:transition-none",
-+          left <= 10 ? "bg-error" : left <= 20 ? "bg-warning" : "bg-foreground/70",
-+        )}
-+        style={{ width: `${usageLimitDisplayPercent(left, showUsed)}%` }}
-+      />
-+    </span>
-+  );
-+}
++import { agentName, modelWindows, tightestPercent } from "./usageLimitsView";
 +
 +function useLimitPools(now: number) {
 +  const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
@@ -5259,191 +5267,456 @@ index 00000000..ee2908ef
 +  }, [connectedKey]);
 +}
 +
++/** What is left for the model of the open thread; ⌘U or a click shows every agent and model. */
 +export function SidebarUsageLimits() {
 +  const gt = useGT();
-+  const m = useMessages();
 +  const navigate = useNavigate();
 +  const now = Date.parse(`${useNowMinute()}:00Z`);
 +  const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
 +  const { pools, notices } = useLimitPools(now);
++  const thread = useThreadUsageModel((state) => state.current);
 +  const [open, setOpen] = useState(false);
-+  const triggerRef = useRef<HTMLButtonElement>(null);
-+  const returnFocusRef = useRef<HTMLElement | null>(null);
 +  useLimitsRefresh();
 +
-+  const changeOpen = (next: boolean) => {
-+    if (next) {
-+      const active = document.activeElement;
-+      returnFocusRef.current =
-+        active instanceof HTMLElement &&
-+        active !== document.body &&
-+        !triggerRef.current?.contains(active)
-+          ? active
-+          : null;
-+    }
-+    setOpen(next);
-+  };
-+  const toggle = useEffectEvent(() => changeOpen(!open));
++  const toggle = useEffectEvent(() => setOpen(!open));
 +  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers the shortcut's target while the bar is mounted
 +  useEffect(() => registerUsageLimitsToggle(() => toggle()), []);
 +
-+  const shown =
-+    pools.length <= MAX_IN_BAR
-+      ? pools
-+      : pools
-+          .toSorted(
-+            (left, right) =>
-+              tightest(barWindows(left.windows)) - tightest(barWindows(right.windows)),
-+          )
-+          .slice(0, MAX_IN_BAR);
-+  const summary = pools
-+    .map(
-+      (pool) =>
-+        `${agentName(pool.driver)}: ${pool.windows
-+          .map((window) => {
-+            const percent = usageLimitDisplayPercent(window.remainingPercent, showUsed);
-+            return showUsed
-+              ? gt`${{ label: window.label }} ${{ percent }}% used`
-+              : gt`${{ label: window.label }} ${{ percent }}% left`;
-+          })
-+          .join(", ")}`,
-+    )
-+    .join(". ");
-+
-+  // A closed sidebar keeps the bar off screen, so the window opens from the corner it would be in.
-+  const anchor = () => {
-+    const trigger = triggerRef.current;
-+    if (trigger && trigger.getBoundingClientRect().right > 0) return trigger;
-+    return { getBoundingClientRect: () => new DOMRect(12, window.innerHeight - 12, 0, 0) };
-+  };
++  const driver = thread?.driver ?? pools[0]?.driver;
++  const windows = modelWindows(
++    pools.find((pool) => pool.driver === driver)?.windows ?? [],
++    thread?.model ?? null,
++  );
++  const left = tightestPercent(windows);
++  // Two bars at most, always with the limit that runs out first.
++  const bars = windows
++    .toSorted((one, other) => one.remainingPercent - other.remainingPercent)
++    .slice(0, 2);
++  const percent = left === null ? null : usageLimitDisplayPercent(left, showUsed);
 +
 +  return (
-+    <SidebarMenuItem
-+      className={cn(
-+        shown.length === 0 ? "shrink-0" : "min-w-0 flex-1",
-+        shown.length === 1 && "ms-1",
-+        // Several agents get a line of their own above the buttons.
-+        shown.length > 1 && "order-first basis-full",
-+      )}
-+      data-usage-limits-row={shown.length > 1 ? "" : undefined}
-+    >
-+      <Popover
-+        open={open}
-+        onOpenChange={changeOpen}
-+        onOpenChangeComplete={(next) => {
-+          // Opened with the mouse there is no field to go back to, so the message box gets the focus.
-+          if (!next && returnFocusRef.current === null) requestWorkspaceContentFocus();
-+        }}
++    <SidebarMenuItem className={cn(left === null ? "shrink-0" : "ms-1 min-w-0 flex-1")}>
++      <SidebarMenuButton
++        size={left === null ? "icon" : "default"}
++        aria-haspopup="dialog"
++        aria-expanded={open}
++        aria-label={
++          percent === null || driver === undefined
++            ? gt`Usage limits`
++            : showUsed
++              ? gt`Usage limits. ${{ agent: agentName(driver) }}: ${{ percent }}% used`
++              : gt`Usage limits. ${{ agent: agentName(driver) }}: ${{ percent }}% left`
++        }
++        data-usage-limits-bar
++        onClick={() => setOpen(true)}
 +      >
-+        <PopoverTrigger
-+          ref={triggerRef}
-+          render={
-+            <SidebarMenuButton
-+              size={shown.length > 0 ? "default" : "icon"}
-+              aria-label={summary ? gt`Usage limits. ${{ summary }}` : gt`Usage limits`}
-+              data-usage-limits-bar
++        {left === null || driver === undefined ? (
++          <ChartNoAxesColumnIcon />
++        ) : (
++          <span className="flex min-w-0 flex-1 items-center gap-1.5">
++            <ProviderInstanceIcon
++              driverKind={driver}
++              displayName={agentName(driver)}
++              className="size-3.5 shrink-0"
++              iconClassName="size-3.5"
 +            />
-+          }
-+        >
-+          {shown.length === 0 ? <ChartNoAxesColumnIcon /> : null}
-+          {shown.map((pool) => (
-+            <span
-+              key={pool.driver}
-+              className={cn(
-+                "flex min-w-0 flex-1 items-center gap-1.5",
-+                shown.length > 1 && "me-1.5 last:me-0",
-+              )}
-+            >
-+              <ProviderInstanceIcon
-+                driverKind={pool.driver}
-+                displayName={agentName(pool.driver)}
-+                className="size-3.5 shrink-0"
-+                iconClassName="size-3.5"
-+              />
-+              <span className="flex min-w-0 flex-1 flex-col gap-0.75">
-+                {barWindows(pool.windows).map((window) => (
++            <span className="flex min-w-0 flex-1 flex-col gap-0.75">
++              {windows
++                .filter((window) => bars.includes(window))
++                .map((window) => (
 +                  <LimitLine
 +                    key={window.id}
-+                    window={window}
++                    left={window.remainingPercent}
 +                    showUsed={showUsed}
 +                    className="h-[3px]"
 +                  />
 +                ))}
-+              </span>
-+              {shown.length === 1 ? (
-+                <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-+                  {usageLimitDisplayPercent(tightest(barWindows(pool.windows)), showUsed)}%
-+                </span>
-+              ) : null}
 +            </span>
++            <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{percent}%</span>
++          </span>
++        )}
++      </SidebarMenuButton>
++      <UsageLimitsDialog
++        open={open}
++        onOpenChange={setOpen}
++        onClosed={() => requestWorkspaceContentFocus()}
++        onSeeAll={() => {
++          setOpen(false);
++          void navigate({ to: "/usage" });
++        }}
++        pools={pools}
++        notices={notices}
++        thread={thread}
++        now={now}
++      />
++    </SidebarMenuItem>
++  );
++}
+diff --git a/apps/web/src/components/sidebar/UsageLimitsDialog.tsx b/apps/web/src/components/sidebar/UsageLimitsDialog.tsx
+new file mode 100644
+index 00000000..167dc9ef
+--- /dev/null
++++ b/apps/web/src/components/sidebar/UsageLimitsDialog.tsx
+@@ -0,0 +1,361 @@
++import { useAtomValue } from "@effect/atom-react";
++import { providerClients, resolveModelShortName } from "@t3tools/client-runtime/provider-clients";
++import type { ProviderDriverKind, ServerProviderModel } from "@t3tools/contracts";
++import { formatTokens, makeWindow } from "@t3tools/shared/usageFormat";
++import {
++  type LimitPace,
++  type LimitPool,
++  type LimitPoolWindow,
++  usageLimitDisplayPercent,
++} from "@t3tools/shared/usageLimits";
++import { formatResetsIn } from "@t3tools/shared/usageLimitsCopy";
++import type { ModelTotals } from "@t3tools/shared/usageMerge";
++import { msg, T, useGT, useLocale, useMessages, Var } from "gt-react";
++import { ChevronDownIcon } from "lucide-react";
++import { useRef, useState } from "react";
++
++import { useClientSettings, usePrimarySettings } from "../../hooks/useSettings";
++import { cn } from "../../lib/utils";
++import { environmentPresentations } from "../../state/presentation";
++import { useUsage } from "../../state/usage";
++import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
++import { InlineButton } from "../ui/button";
++import { Dialog, DialogHeader, DialogPopup, DialogTitle } from "../ui/dialog";
++import { PROVIDER_ORDER, PROVIDER_PRESENTATION } from "../usage/usageProviders";
++import { LimitLine } from "./LimitLine";
++import type { ThreadUsageModel } from "./threadUsageModel";
++import {
++  agentName,
++  isConnected,
++  isSameModel,
++  modelWindows,
++  tightestPercent,
++} from "./usageLimitsView";
++
++/** Models listed before «Show more»: the thread's, then the ones used most. */
++const MODELS_SHOWN = 8;
++/** With more agents than this, only the thread's lists its models from the start. */
++const AGENTS_WITH_MODELS_OPEN = 2;
++
++const PACE_LABEL: Record<LimitPace, string> = {
++  ahead: msg("ahead of pace"),
++  on: msg("on pace"),
++  under: msg("under pace"),
++};
++
++interface Agent {
++  readonly driver: ProviderDriverKind;
++  readonly plan: string | undefined;
++  readonly models: readonly ServerProviderModel[];
++  readonly windows: readonly LimitPoolWindow[];
++}
++
++function LimitCell({ window, now }: { readonly window: LimitPoolWindow; readonly now: number }) {
++  const gt = useGT();
++  const m = useMessages();
++  const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
++  const next = window.resets[0]?.member.window;
++  const percent = usageLimitDisplayPercent(window.remainingPercent, showUsed);
++  const details = [
++    next ? formatResetsIn(next, now, m) : null,
++    window.pace ? m(PACE_LABEL[window.pace]) : null,
++  ].filter((detail) => detail !== null);
++  return (
++    <div className="flex min-w-0 flex-col gap-2 text-xs">
++      <div className="flex items-baseline justify-between gap-3">
++        <span className="truncate">{window.label}</span>
++        <span className="shrink-0 tabular-nums">
++          {showUsed ? gt`${{ percent }}% used` : gt`${{ percent }}% left`}
++        </span>
++      </div>
++      <LimitLine left={window.remainingPercent} showUsed={showUsed} className="h-1" />
++      {details.length > 0 ? (
++        <span className="truncate text-muted-foreground">{details.join(" · ")}</span>
++      ) : null}
++    </div>
++  );
++}
++
++function ModelList(props: {
++  readonly agent: Agent;
++  readonly current: string | null;
++  readonly usage: readonly ModelTotals[];
++}) {
++  const gt = useGT();
++  const locale = useLocale();
++  const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
++  const [all, setAll] = useState(false);
++  const { agent, current } = props;
++  const rows = agent.models
++    .map((model) => ({
++      model,
++      isCurrent: model.slug === current,
++      left: tightestPercent(modelWindows(agent.windows, model.slug)),
++      tokens: props.usage
++        .filter((entry) => isSameModel(entry.model, model))
++        .reduce((sum, entry) => sum + entry.totalTokens, 0),
++    }))
++    .toSorted(
++      (left, right) =>
++        Number(right.isCurrent) - Number(left.isCurrent) || right.tokens - left.tokens,
++    );
++  const shown = all ? rows : rows.slice(0, MODELS_SHOWN);
++  return (
++    <>
++      <ul className="grid grid-cols-[repeat(auto-fill,minmax(16rem,1fr))] gap-x-8">
++        {shown.map(({ model, isCurrent, left, tokens }) => (
++          <li
++            key={model.slug}
++            aria-current={isCurrent || undefined}
++            className={cn(
++              "relative flex h-8 min-w-0 items-center gap-3 text-xs",
++              isCurrent ? "text-foreground" : "text-foreground/70",
++            )}
++          >
++            {isCurrent ? (
++              <span
++                aria-hidden
++                className="absolute inset-y-2 -start-3 w-0.5 rounded-full bg-foreground"
++              />
++            ) : null}
++            <span className="min-w-0 flex-1 truncate">
++              {resolveModelShortName(model, agent.driver) ?? model.name}
++            </span>
++            {tokens > 0 ? (
++              <span className="shrink-0 text-muted-foreground tabular-nums">
++                {gt`${{ tokens: formatTokens(tokens, locale) }} tokens`}
++              </span>
++            ) : null}
++            {left !== null ? (
++              <span className="w-9 shrink-0 text-end tabular-nums">
++                {usageLimitDisplayPercent(left, showUsed)}%
++              </span>
++            ) : null}
++          </li>
++        ))}
++      </ul>
++      {rows.length > MODELS_SHOWN ? (
++        <p className="pt-1 text-xs text-muted-foreground">
++          <InlineButton onClick={() => setAll((value) => !value)}>
++            {all ? (
++              <T>Show less</T>
++            ) : (
++              <T>
++                Show <Var>{rows.length - MODELS_SHOWN}</Var> more
++              </T>
++            )}
++          </InlineButton>
++        </p>
++      ) : null}
++    </>
++  );
++}
++
++function AgentSection(props: {
++  readonly agent: Agent;
++  readonly current: string | null;
++  readonly modelsOpen: boolean;
++  readonly usage: readonly ModelTotals[];
++  readonly now: number;
++}) {
++  const { agent } = props;
++  const [open, setOpen] = useState(props.modelsOpen);
++  // Empty until T3 may read the agents' history, which its usage page asks for.
++  const hasUsage = props.usage.some((entry) =>
++    agent.models.some((model) => isSameModel(entry.model, model)),
++  );
++  return (
++    <section className="flex flex-col gap-4 px-6 py-5">
++      <h3 className="flex items-center gap-2.5 text-sm font-medium">
++        <ProviderInstanceIcon
++          driverKind={agent.driver}
++          displayName={agentName(agent.driver)}
++          className="size-4 shrink-0"
++          iconClassName="size-4"
++        />
++        <span className="truncate">{agentName(agent.driver)}</span>
++        {agent.plan ? (
++          <span className="truncate text-xs font-normal text-muted-foreground">{agent.plan}</span>
++        ) : null}
++      </h3>
++      {agent.windows.length > 0 ? (
++        <div className="grid grid-cols-[repeat(auto-fill,minmax(16rem,1fr))] gap-x-8 gap-y-5">
++          {agent.windows.map((window) => (
++            <LimitCell key={window.id} window={window} now={props.now} />
 +          ))}
-+        </PopoverTrigger>
-+        <PopoverPopup
-+          anchor={anchor}
-+          side="top"
-+          align="start"
-+          sideOffset={8}
-+          width="sm"
-+          aria-label={gt`Usage limits`}
-+          finalFocus={() => returnFocusRef.current ?? false}
-+        >
-+          <div className="flex flex-col gap-5" data-usage-limits-window>
-+            {pools.map((pool) => (
-+              <section key={pool.driver} className="flex flex-col gap-3">
-+                <h3 className="flex items-center gap-2 text-sm font-medium">
++        </div>
++      ) : (
++        <p className="text-xs text-muted-foreground">
++          <T>No limits to show yet.</T>
++        </p>
++      )}
++      {agent.models.length > 0 ? (
++        <div className="flex flex-col gap-1">
++          <button
++            type="button"
++            aria-expanded={open}
++            onClick={() => setOpen((value) => !value)}
++            className="flex h-6 cursor-pointer items-center gap-1.5 self-start text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:text-foreground"
++          >
++            {hasUsage ? <T>Models · last 7 days</T> : <T>Models</T>}
++            <ChevronDownIcon
++              aria-hidden
++              className={cn("size-3 transition-transform", !open && "-rotate-90")}
++            />
++          </button>
++          {open ? <ModelList agent={agent} current={props.current} usage={props.usage} /> : null}
++        </div>
++      ) : null}
++    </section>
++  );
++}
++
++function UsageDetails(props: {
++  readonly pools: readonly LimitPool[];
++  readonly notices: readonly string[];
++  readonly thread: ThreadUsageModel | null;
++  readonly now: number;
++}) {
++  const { pools, thread } = props;
++  const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
++  const preferences = usePrimarySettings((settings) => settings.providerModelPreferences);
++  const [week] = useState(() => makeWindow(7, undefined, "day"));
++  const { merged } = useUsage(week);
++  const connected = [...presentations.values()].flatMap((entry) =>
++    (entry.serverConfig?.providers ?? []).filter(isConnected),
++  );
++  const drivers = new Set([
++    ...pools.map((pool) => pool.driver),
++    ...connected.map((provider) => provider.driver),
++  ]);
++  const agents: readonly Agent[] = [...drivers]
++    .map((driver) => {
++      const own = connected.filter((provider) => provider.driver === driver);
++      const models = new Map<string, ServerProviderModel>();
++      for (const provider of own) {
++        const hidden = preferences?.[provider.instanceId]?.hiddenModels ?? [];
++        for (const model of provider.models) {
++          const isCurrent = thread?.driver === driver && thread.model === model.slug;
++          if (isCurrent || !hidden.includes(model.slug)) models.set(model.slug, model);
++        }
++      }
++      return {
++        driver,
++        plan: own.length === 1 ? own[0]?.auth.label : undefined,
++        models: [...models.values()],
++        windows: pools.find((pool) => pool.driver === driver)?.windows ?? [],
++      };
++    })
++    .toSorted(
++      (left, right) =>
++        Number(right.driver === thread?.driver) - Number(left.driver === thread?.driver) ||
++        Number(right.windows.length > 0) - Number(left.windows.length > 0),
++    );
++  const missing = PROVIDER_ORDER.map((kind) => PROVIDER_PRESENTATION[kind]).filter(
++    // Grok is listed once: its first integration is a legacy one.
++    (entry) => !drivers.has(entry.driverKind) && entry.driverKind !== "grok",
++  );
++  return (
++    <div className="divide-y divide-border/65">
++      {agents.map((agent) => (
++        <AgentSection
++          key={agent.driver}
++          agent={agent}
++          current={agent.driver === thread?.driver ? thread.model : null}
++          modelsOpen={agents.length <= AGENTS_WITH_MODELS_OPEN || agent.driver === thread?.driver}
++          usage={merged.models}
++          now={props.now}
++        />
++      ))}
++      {props.notices.length > 0 ? (
++        <div className="px-6 py-4 text-xs text-muted-foreground">
++          {props.notices.map((notice) => (
++            <p key={notice}>{notice}</p>
++          ))}
++        </div>
++      ) : null}
++      {missing.length > 0 ? (
++        <section className="flex flex-col gap-3 px-6 py-5" data-usage-missing>
++          <h3 className="text-xs text-muted-foreground">
++            <T>Not connected</T>
++          </h3>
++          <ul className="grid grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))] gap-x-4 gap-y-3 opacity-40 grayscale">
++            {missing.map((entry) => {
++              const family = providerClients.get(entry.driverKind)?.modelFamilies?.[0];
++              return (
++                <li key={entry.driverKind} className="flex min-w-0 items-center gap-2.5 text-xs">
 +                  <ProviderInstanceIcon
-+                    driverKind={pool.driver}
-+                    displayName={agentName(pool.driver)}
++                    driverKind={entry.driverKind}
++                    displayName={entry.label}
 +                    className="size-4 shrink-0"
 +                    iconClassName="size-4"
 +                  />
-+                  <span className="truncate">{agentName(pool.driver)}</span>
-+                </h3>
-+                {pool.windows.map((window) => {
-+                  const next = window.resets[0]?.member.window;
-+                  const resets = next ? formatResetsIn(next, now, m) : null;
-+                  const percent = usageLimitDisplayPercent(window.remainingPercent, showUsed);
-+                  return (
-+                    <div key={window.id} className="flex flex-col gap-1.5 text-xs">
-+                      <div className="flex items-baseline justify-between gap-3">
-+                        <span className="truncate">{window.label}</span>
-+                        <span className="shrink-0 tabular-nums">
-+                          {showUsed ? gt`${{ percent }}% used` : gt`${{ percent }}% left`}
-+                        </span>
-+                      </div>
-+                      <LimitLine window={window} showUsed={showUsed} className="h-1" />
-+                      {resets ? <span className="text-muted-foreground">{resets}</span> : null}
-+                    </div>
-+                  );
-+                })}
-+              </section>
-+            ))}
-+            {notices.map((notice) => (
-+              <p key={notice} className="text-xs text-muted-foreground">
-+                {notice}
-+              </p>
-+            ))}
-+            {pools.length === 0 && notices.length === 0 ? (
-+              <p className="text-xs text-muted-foreground">
-+                <T>No limits to show yet.</T>
-+              </p>
-+            ) : null}
-+            <p className="text-xs text-muted-foreground">
-+              <InlineButton
-+                onClick={() => {
-+                  returnFocusRef.current = null;
-+                  requestWorkspaceContentFocus();
-+                  setOpen(false);
-+                  void navigate({ to: "/usage" });
-+                }}
-+              >
-+                <T>See all usage</T>
-+              </InlineButton>
-+            </p>
-+          </div>
-+        </PopoverPopup>
-+      </Popover>
-+    </SidebarMenuItem>
++                  <span className="truncate">{entry.label}</span>
++                  {family ? (
++                    <span className="truncate text-muted-foreground">
++                      {family.replace(/[-\s]+$/, "")}
++                    </span>
++                  ) : null}
++                </li>
++              );
++            })}
++          </ul>
++        </section>
++      ) : null}
++    </div>
++  );
++}
++
++/** t3-extras: ⌘U. One section per agent, so it reads the same with one agent or with ten. */
++export function UsageLimitsDialog(props: {
++  readonly open: boolean;
++  readonly onOpenChange: (open: boolean) => void;
++  readonly onClosed: () => void;
++  readonly onSeeAll: () => void;
++  readonly pools: readonly LimitPool[];
++  readonly notices: readonly string[];
++  readonly thread: ThreadUsageModel | null;
++  readonly now: number;
++}) {
++  const bodyRef = useRef<HTMLDivElement>(null);
++  return (
++    <Dialog
++      open={props.open}
++      onOpenChange={props.onOpenChange}
++      onOpenChangeComplete={(open) => {
++        if (!open) props.onClosed();
++      }}
++    >
++      <DialogPopup
++        className="max-w-2xl"
++        // The body, so the arrows scroll it.
++        initialFocus={bodyRef}
++        finalFocus={false}
++        data-usage-limits-window
++      >
++        <DialogHeader>
++          <DialogTitle>
++            <T>Usage</T>
++          </DialogTitle>
++        </DialogHeader>
++        <div
++          ref={bodyRef}
++          tabIndex={-1}
++          className="min-h-0 overflow-y-auto border-t border-border/65 outline-none"
++        >
++          <UsageDetails
++            pools={props.pools}
++            notices={props.notices}
++            thread={props.thread}
++            now={props.now}
++          />
++          <p className="border-t border-border/65 px-6 py-4 text-xs text-muted-foreground">
++            <InlineButton onClick={props.onSeeAll}>
++              <T>See all usage</T>
++            </InlineButton>
++          </p>
++        </div>
++      </DialogPopup>
++    </Dialog>
 +  );
 +}
 diff --git a/apps/web/src/components/sidebar/mainAppLocation.ts b/apps/web/src/components/sidebar/mainAppLocation.ts
@@ -5471,6 +5744,31 @@ index c66671fc..fa4d4b57 100644
  export function useNavigateToMainApp() {
    const navigate = useNavigate();
    return () => navigate({ href: mainAppHref ?? "/" });
+diff --git a/apps/web/src/components/sidebar/threadUsageModel.ts b/apps/web/src/components/sidebar/threadUsageModel.ts
+new file mode 100644
+index 00000000..e179ad22
+--- /dev/null
++++ b/apps/web/src/components/sidebar/threadUsageModel.ts
+@@ -0,0 +1,19 @@
++import type { ProviderDriverKind } from "@t3tools/contracts";
++import { create } from "zustand";
++
++/** The model chosen in the open thread. It stays while no thread is open. */
++export interface ThreadUsageModel {
++  readonly driver: ProviderDriverKind;
++  readonly model: string | null;
++}
++
++// t3-extras: the sidebar's usage bar follows the thread, whose view publishes its choice here.
++export const useThreadUsageModel = create<{ readonly current: ThreadUsageModel | null }>()(() => ({
++  current: null,
++}));
++
++export function publishThreadUsageModel(driver: ProviderDriverKind, model: string | null): void {
++  const { current } = useThreadUsageModel.getState();
++  if (current?.driver === driver && current.model === model) return;
++  useThreadUsageModel.setState({ current: { driver, model } });
++}
 diff --git a/apps/web/src/components/sidebar/usageLimitsToggle.ts b/apps/web/src/components/sidebar/usageLimitsToggle.ts
 new file mode 100644
 index 00000000..a77e4822
@@ -5492,6 +5790,60 @@ index 00000000..a77e4822
 +  if (!toggle) return false;
 +  toggle();
 +  return true;
++}
+diff --git a/apps/web/src/components/sidebar/usageLimitsView.ts b/apps/web/src/components/sidebar/usageLimitsView.ts
+new file mode 100644
+index 00000000..6f565155
+--- /dev/null
++++ b/apps/web/src/components/sidebar/usageLimitsView.ts
+@@ -0,0 +1,48 @@
++import type { ProviderDriverKind, ServerProvider, ServerProviderModel } from "@t3tools/contracts";
++import { type LimitPoolWindow, windowLimitsModel } from "@t3tools/shared/usageLimits";
++
++import { PROVIDER_PRESENTATION } from "../usage/usageProviders";
++
++export function agentName(driver: ProviderDriverKind): string {
++  return (
++    Object.values(PROVIDER_PRESENTATION).find((entry) => entry.driverKind === driver)?.label ??
++    String(driver)
++  );
++}
++
++function limitsModel(window: LimitPoolWindow, model: string | null): boolean {
++  if (!windowLimitsModel(window, model)) return false;
++  const limit = window.members[0]?.window;
++  if (model === null || limit === undefined) return true;
++  return (
++    (limit.modelIds === undefined || limit.modelIds.includes(model)) &&
++    (limit.providerIds === undefined || limit.providerIds.includes(model.split("/")[0] ?? ""))
++  );
++}
++
++/** The limits a model spends from; without one, the agent's general limits. */
++export function modelWindows(windows: readonly LimitPoolWindow[], model: string | null) {
++  const own = windows.filter((window) => limitsModel(window, model));
++  return own.length > 0 || model !== null ? own : windows;
++}
++
++/** What is left of the limit that runs out first, which is what stops the model. */
++export function tightestPercent(windows: readonly LimitPoolWindow[]): number | null {
++  return windows.length === 0
++    ? null
++    : Math.min(100, ...windows.map((window) => window.remainingPercent));
++}
++
++export const isConnected = (provider: ServerProvider) =>
++  provider.enabled && provider.installed && provider.auth.status !== "unauthenticated";
++
++/** Usage logs name a dated or decorated version of the slug the picker lists. */
++export function isSameModel(logged: string, model: ServerProviderModel): boolean {
++  const plain = (name: string) =>
++    name
++      .toLowerCase()
++      .replace(/\[.*\]$/, "")
++      .replace(/-\d{8}$/, "");
++  const name = plain(logged);
++  return [model.slug, ...(model.aliases ?? [])].some((slug) => plain(slug) === name);
 +}
 diff --git a/apps/web/src/components/threadActionMenu.logic.ts b/apps/web/src/components/threadActionMenu.logic.ts
 index 67aee61e..5061bdde 100644
@@ -5657,7 +6009,7 @@ index 67b11e60..6209e5fe 100644
      unsnoozeThread,
      pinThread,
 diff --git a/apps/web/src/index.css b/apps/web/src/index.css
-index ae43e5fc..77f59690 100644
+index ae43e5fc..64837c1f 100644
 --- a/apps/web/src/index.css
 +++ b/apps/web/src/index.css
 @@ -2376,6 +2376,16 @@ code {
@@ -5677,7 +6029,7 @@ index ae43e5fc..77f59690 100644
  .chat-markdown strong {
    font-weight: 700;
  }
-@@ -2916,3 +2926,307 @@ code {
+@@ -2916,3 +2926,314 @@ code {
  .messages-timeline-scroll:focus-visible {
    outline: none;
  }
@@ -5858,9 +6210,16 @@ index ae43e5fc..77f59690 100644
 +  }
 +}
 +
-+/* t3-extras: still caret, it does not blink. */
++/* t3-extras: no caret in the places to write: the message box and the text fields. Files and the terminal
++   keep it, still, since it shows where an edit lands. */
 +:root {
 +  caret-animation: manual;
++}
++.composer-tiptap,
++.composer-tiptap *,
++input,
++textarea {
++  caret-color: transparent;
 +}
 +
 +/* t3-extras: the settings list is marked like the threads: a side bar on the open section, and an
