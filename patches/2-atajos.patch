@@ -250,8 +250,20 @@ index 80eb2b4a..fba52dc8 100644
    const openMenuFromTitle = (event: ReactMouseEvent<HTMLButtonElement>) => {
      if (isTrailingDoubleClick(event.detail)) return;
      const rect = event.currentTarget.getBoundingClientRect();
+diff --git a/apps/web/src/components/sidebar/SidebarDraftBlock.tsx b/apps/web/src/components/sidebar/SidebarDraftBlock.tsx
+index 0a00a545..3a0dfba1 100644
+--- a/apps/web/src/components/sidebar/SidebarDraftBlock.tsx
++++ b/apps/web/src/components/sidebar/SidebarDraftBlock.tsx
+@@ -285,6 +285,7 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
+             </span>
+           </div>
+           <div
++            data-row-title=""
+             className="mt-0.5 truncate text-start text-sm font-medium text-foreground/90"
+             dir={markdownProseDirection(preview)}
+           >
 diff --git a/apps/web/src/components/sidebar/SidebarThreadRow.tsx b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
-index ed3a4eb7..978685d2 100644
+index ed3a4eb7..8d07af56 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadRow.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
 @@ -172,6 +172,7 @@ import { ActivityShimmerOverlay } from "../chat/TimelineRowParts";
@@ -271,6 +283,14 @@ index ed3a4eb7..978685d2 100644
    };
    const handleDoubleClick = (event: ReactMouseEvent) => {
      if (
+@@ -1397,6 +1400,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+   ) : (
+     <span
+       ref={isRegeneratingTitle ? observeVisibleAnimation : undefined}
++      data-row-title=""
+       className={cn(
+         "min-w-0 text-start text-sm transition-opacity motion-reduce:transition-none",
+         sidebarRowItemFlexClassName({ id: "title", form: null, key: "title" }, titleStretches),
 diff --git a/apps/web/src/components/sidebar/mainAppLocation.ts b/apps/web/src/components/sidebar/mainAppLocation.ts
 index c66671fc..0f829414 100644
 --- a/apps/web/src/components/sidebar/mainAppLocation.ts
@@ -329,10 +349,10 @@ index d2a11d3d..07645b39 100644
              button.style.color = isHighlighted
                ? isLeafDestructive
 diff --git a/apps/web/src/index.css b/apps/web/src/index.css
-index ae43e5fc..9843ff55 100644
+index ae43e5fc..6f20cb94 100644
 --- a/apps/web/src/index.css
 +++ b/apps/web/src/index.css
-@@ -2916,3 +2916,28 @@ code {
+@@ -2916,3 +2916,58 @@ code {
  .messages-timeline-scroll:focus-visible {
    outline: none;
  }
@@ -358,8 +378,38 @@ index ae43e5fc..9843ff55 100644
 +  )[data-highlighted]:not([data-slot="command-item"]) {
 +  background-color: var(--menu-highlight);
 +}
-+[data-sidebar-row][data-shortcut-focus]:focus {
-+  box-shadow: inset 0 0 0 2px var(--contrast-ring);
++/* t3-extras: the row chosen with the keyboard steps its title aside for an arrow, without a frame. */
++[data-sidebar-row] [data-row-title] {
++  position: relative;
++  transition:
++    opacity 150ms,
++    padding-inline-start 180ms cubic-bezier(0.2, 0.9, 0.3, 1);
++}
++[data-sidebar-row]:has([data-row-title]):is(:focus-visible, [data-shortcut-focus]:focus) {
++  box-shadow: none;
++  [data-row-title] {
++    padding-inline-start: 1.125rem;
++    color: var(--contrast-foreground);
++  }
++  [data-row-title]::before {
++    content: "";
++    position: absolute;
++    inset-inline-start: 0.125rem;
++    top: calc(0.5lh - 0.25rem);
++    width: 0.5rem;
++    height: 0.5rem;
++    border: solid currentColor;
++    border-width: 2px 2px 0 0;
++    transform: rotate(45deg);
++  }
++  [data-row-title]:dir(rtl)::before {
++    transform: rotate(-135deg);
++  }
++}
++@media (prefers-reduced-motion: reduce) {
++  [data-sidebar-row] [data-row-title] {
++    transition: none;
++  }
 +}
 diff --git a/apps/web/src/lib/sidebarTree.ts b/apps/web/src/lib/sidebarTree.ts
 index 6440a854..405b1c3c 100644
