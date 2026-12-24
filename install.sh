@@ -40,6 +40,7 @@ main() {
 
   TMP=$(mktemp -d) || stop "There is no room to work. Nothing has changed."
   trap 'rm -rf "$TMP"' EXIT
+  [ "$mode" = --manual ] && mkdir -p "$DIR" && touch "$DIR/manual"
   if ! get interface; then
     [ "$mode" = --auto ] && missing
   elif [ -z "$settings" ] && [ "$v $(cat "$TMP/interface")" = "$(cat "$DIR/version" 2>/dev/null)" ] && [ -f "$DIR/web/index.html" ]; then
@@ -61,7 +62,6 @@ While the repository is private you need an invitation and the GitHub CLI: gh au
   tar -xzf "$TMP/adhd-approach.tar.gz" -C "$TMP/new" && [ -f "$TMP/new/web/index.html" ] || stop "The download is not complete. Nothing has changed."
 
   mkdir -p "$DIR"
-  [ "$mode" = --manual ] && touch "$DIR/manual"
   if [ -n "$settings" ]; then
     # Everything is worked out before the first file changes.
     for f in $FILES; do
