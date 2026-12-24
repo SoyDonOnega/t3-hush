@@ -56,12 +56,12 @@ main() {
     exec /bin/bash "$DIR/install.sh" --auto
   fi
   echo "Getting the interface for T3 Code $v..."
-  get t3-hush.tar.gz && get t3-hush.tar.gz.sha256 ||
+  get tar.gz && get tar.gz.sha256 ||
     stop "There is no interface for T3 Code $v yet, or no access to it. Nothing has changed.
 While the repository is private you need an invitation and the GitHub CLI: gh auth login"
-  (cd "$TMP" && shasum -a 256 -c t3-hush.tar.gz.sha256 >/dev/null 2>&1) || stop "The download is damaged. Nothing has changed, run this again."
+  (cd "$TMP" && shasum -a 256 -c tar.gz.sha256 >/dev/null 2>&1) || stop "The download is damaged. Nothing has changed, run this again."
   mkdir "$TMP/new"
-  tar -xzf "$TMP/t3-hush.tar.gz" -C "$TMP/new" && [ -f "$TMP/new/web/index.html" ] || stop "The download is not complete. Nothing has changed."
+  tar -xzf "$TMP/tar.gz" -C "$TMP/new" && [ -f "$TMP/new/web/index.html" ] || stop "The download is not complete. Nothing has changed."
 
   mkdir -p "$DIR"
   if [ -n "$settings" ]; then
@@ -164,9 +164,10 @@ keep() {
   launchctl bootstrap "gui/$(id -u)" "$PLIST" 2>/dev/null || echo "The automatic updates could not be started. Run this again after T3 Code updates."
 }
 
+# From the latest release, the file for this T3 Code.
 get() {
-  curl -fsSL --retry 2 "https://github.com/$REPO/releases/download/v$v/$1" -o "$TMP/$1" 2>/dev/null ||
-    gh release download "v$v" -R "$REPO" -p "$1" -D "$TMP" --clobber 2>/dev/null
+  curl -fsSL --retry 2 "https://github.com/$REPO/releases/latest/download/for-t3-code-$v.$1" -o "$TMP/$1" 2>/dev/null ||
+    gh release download -R "$REPO" -p "for-t3-code-$v.$1" -O "$TMP/$1" --clobber 2>/dev/null
 }
 
 undo() {
