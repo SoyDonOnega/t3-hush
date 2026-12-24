@@ -2,6 +2,7 @@
 # Puts this interface, already built, on a Mac with T3 Code, with its shortcuts, settings and theme.
 #   install.sh             installs it, and leaves a small task that keeps the interface up to date
 #   install.sh --settings  also puts the shortcuts and settings again
+#   install.sh --manual    installs or updates it without that task
 #   install.sh --undo      takes the task out and gives back the shortcuts and settings there were
 #   install.sh --auto      what the task runs, once a day and when T3 Code changes version
 # It never touches threads, projects, accounts or permissions, and T3 Code itself stays as it is.
@@ -22,22 +23,22 @@ main() {
 
   [ "$(uname)" = Darwin ] || stop "This installer is only for macOS."
   APP="$(printenv T3_APP)"
-  for a in "/Applications/T3 Code (Beta).app" "/Applications/T3 Code.app" "$HOME/Applications/T3 Code (Beta).app" "$HOME/Applications/T3 Code.app"; do
+  for a in "/Applications/T3 Code (Beta).app" "/Applications/T3 Code.app" "$HOME/Applications/T3 Code (Beta).app" "$HOME/Applications/T3 Code.app" "/Applications/T3 Code (Nightly).app"; do
     [ -z "$APP" ] && [ -d "$a" ] && APP="$a"
   done
   [ -n "$APP" ] || stop "T3 Code is not installed. Get it from https://t3.codes, open it once and run this again."
   is_open() { ps -axww -o command= | grep -F "$APP/Contents/" | grep -vqF "grep -F"; }
 
   mode="$1"
-  case "$mode" in "" | --settings) ;; --auto) auto ;; --undo) undo; return ;; *) stop "Use it with nothing, --settings or --undo." ;; esac
+  case "$mode" in "" | --settings | --manual) ;; --auto) auto ;; --undo) undo; return ;; *) stop "Use it with nothing, --settings, --manual or --undo." ;; esac
 
   v=$(defaults read "$APP/Contents/Info" CFBundleShortVersionString 2>/dev/null) || stop "Could not read the version of T3 Code."
   [ -d "$DATA" ] || stop "Open T3 Code once, close it and run this again."
   settings=""
-  { [ ! -d "$BACKUP" ] || [ "$mode" = --settings ]; } && settings=yes
+  { [ ! -f "$BACKUP/done" ] || [ "$mode" = --settings ]; } && settings=yes
   [ -n "$settings" ] && is_open && stop "Close T3 Code first (Cmd+Q) and run this again. Nothing has changed."
 
-  TMP=$(mktemp -d)
+  TMP=$(mktemp -d) || stop "There is no room to work. Nothing has changed."
   trap 'rm -rf "$TMP"' EXIT
   if ! get interface; then
     [ "$mode" = --auto ] && missing
@@ -45,6 +46,11 @@ main() {
     keep
     echo "Up to date (T3 Code $v)."
     return
+  elif [ "$mode" = --auto ] && [ "$v" = "$(cut -d' ' -f1 "$DIR/version")" ] && is_open; then
+    # New files reload the window. With the same T3 Code there is no hurry, so not while it is in use.
+    while is_open && [ "$v" = "$(defaults read "$APP/Contents/Info" CFBundleShortVersionString 2>/dev/null)" ]; do sleep 20; done
+    rm -rf "$TMP"
+    exec /bin/bash "$DIR/install.sh" --auto
   fi
   echo "Getting the interface for T3 Code $v..."
   get adhd-approach.tar.gz && get adhd-approach.tar.gz.sha256 ||
@@ -55,7 +61,12 @@ While the repository is private you need an invitation and the GitHub CLI: gh au
   tar -xzf "$TMP/adhd-approach.tar.gz" -C "$TMP/new" && [ -f "$TMP/new/web/index.html" ] || stop "The download is not complete. Nothing has changed."
 
   mkdir -p "$DIR"
+  [ "$mode" = --manual ] && touch "$DIR/manual"
   if [ -n "$settings" ]; then
+    # Everything is worked out before the first file changes.
+    for f in $FILES; do
+      json put "$TMP/new/settings/$f" "$DATA/$f" "" "$TMP/$f" || stop "Could not read your $f. Nothing has changed."
+    done
     # The first copy is the one that counts: a later one would hold these settings already.
     if [ ! -d "$BACKUP" ]; then
       mkdir -p "$TMP/backup/themes"
@@ -63,17 +74,14 @@ While the repository is private you need an invitation and the GitHub CLI: gh au
       for f in "$TMP/new/settings/themes"/*.json; do [ ! -f "$DATA/themes/$(basename "$f")" ] || cp -p "$DATA/themes/$(basename "$f")" "$TMP/backup/themes/"; done
       mv "$TMP/backup" "$BACKUP" || stop "Could not copy your settings. Nothing has changed."
     fi
-    # Everything is worked out before the first file changes.
-    for f in settings.json client-settings.json; do
-      json put "$TMP/new/settings/$f" "$DATA/$f" "" "$TMP/$f" || stop "Could not read your $f. Nothing has changed."
-    done
-    mkdir -p "$DATA/themes"
-    cp "$TMP/new/settings/themes"/*.json "$DATA/themes/" &&
-      cp "$TMP/new/settings/keybindings.json" "$DATA/keybindings.json" &&
-      cat "$TMP/settings.json" > "$DATA/settings.json" &&
-      cat "$TMP/client-settings.json" > "$DATA/client-settings.json" || stop "Could not write the settings. Run: $DIR/install.sh --undo"
+    # What --undo needs, in place before anything of theirs changes.
     rm -rf "$DIR/settings"
-    cp -R "$TMP/new/settings" "$DIR/settings"
+    cp -R "$TMP/new/settings" "$DIR/settings" && cp "$TMP/new/install.sh" "$DIR/.install.sh" && mv "$DIR/.install.sh" "$DIR/install.sh" || stop "Could not write in $DIR. Your settings have not changed."
+    last
+    mkdir -p "$DATA/themes"
+    for f in "$DIR/settings/themes"/*.json; do cp "$f" "$DATA/themes/.new" && mv "$DATA/themes/.new" "$DATA/themes/$(basename "$f")" || stop "Could not write the theme. Run: $DIR/install.sh --undo"; done
+    for f in $FILES; do cat "$TMP/$f" > "$DATA/$f" || stop "Could not write the settings. Run: $DIR/install.sh --undo"; done
+    touch "$BACKUP/done"
   fi
   mkdir -p "$DIR/web"
   # The page goes last, so it never asks for files that are not there yet.
@@ -90,20 +98,19 @@ While the repository is private you need an invitation and the GitHub CLI: gh au
   keep
 
   if grep -qsF "$DIR/web" "$DATA/desktop-settings.json"; then
-    echo "Updated. Press Cmd+R in T3 Code to see it."
-    [ "$mode" = --auto ] && is_open && tell "The interface has been updated. Press Cmd+R to see it."
-    return 0
+    echo "Updated. If T3 Code is open, its window reloads by itself."
   else
-    [ -t 1 ] && printf %s "$DIR/web" | pbcopy
+    copied=""
+    [ -t 1 ] && printf %s "$DIR/web" | pbcopy && copied=" (it is already copied)"
     cat <<END
 
 Ready. One step is left, and only you can do it:
   1. Open T3 Code and choose View > Use Custom Frontend...
-  2. Paste this folder (it is already copied): $DIR/web
+  2. Paste this folder$copied: $DIR/web
   3. Choose Trust and Use.
 
 Shortcuts: Cmd+, and then Shortcuts. If Option+Space opens another app, change it there.
-It keeps itself up to date from now on, once a day and when T3 Code updates.
+$([ -f "$DIR/manual" ] && echo "It does not update itself. After T3 Code updates, run:  $DIR/install.sh" || echo "It keeps itself up to date from now on, once a day and when T3 Code updates.")
 To go back:  $DIR/install.sh --undo
 END
   fi
@@ -127,8 +134,16 @@ missing() {
   exit 0
 }
 
+# The shortcuts as they are now, in case some were added after installing.
+last() { [ ! -f "$DATA/keybindings.json" ] || cp "$DATA/keybindings.json" "$DIR/keybindings.last.json"; }
+
 # The task that runs install.sh --auto. Written again only when it changes.
 keep() {
+  if [ -f "$DIR/manual" ]; then
+    launchctl bootout "gui/$(id -u)/$TASK" 2>/dev/null
+    rm -f "$PLIST"
+    return
+  fi
   new="<?xml version=\"1.0\" encoding=\"UTF-8\"?>
 <!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">
 <plist version=\"1.0\"><dict>
@@ -155,26 +170,28 @@ get() {
 undo() {
   [ -d "$BACKUP" ] || stop "There is nothing to undo."
   is_open && stop "Close T3 Code first (Cmd+Q) and run this again. Nothing has changed."
-  TMP=$(mktemp -d)
+  [ -f "$DIR/settings/settings.json" ] || stop "Something is missing in $DIR/settings. Nothing has changed, your own files are in $BACKUP"
+  TMP=$(mktemp -d) || stop "There is no room to work. Nothing has changed."
   trap 'rm -rf "$TMP"' EXIT
   for f in settings.json client-settings.json; do
     json back "$DIR/settings/$f" "$DATA/$f" "$BACKUP/$f" "$TMP/$f" || stop "Could not read your $f. Nothing has changed."
   done
-  for f in settings.json client-settings.json; do cat "$TMP/$f" > "$DATA/$f"; done
+  last
+  for f in settings.json client-settings.json; do cat "$TMP/$f" > "$DATA/$f" || stop "Could not write your $f. Your own files are still in $BACKUP"; done
   if [ -f "$BACKUP/keybindings.json" ]; then cp "$BACKUP/keybindings.json" "$DATA/keybindings.json"; else rm -f "$DATA/keybindings.json"; fi
   for f in "$DIR/settings/themes"/*.json; do
     n=$(basename "$f")
     if [ -f "$BACKUP/themes/$n" ]; then cp "$BACKUP/themes/$n" "$DATA/themes/$n"; else rm -f "$DATA/themes/$n"; fi
   done
   launchctl bootout "gui/$(id -u)/$TASK" 2>/dev/null
-  rm -f "$PLIST" "$DIR/version"
+  rm -f "$PLIST" "$DIR/version" "$DIR/manual"
   rm -rf "$BACKUP" "$DIR/settings"
   echo "Your shortcuts and settings are back, and it no longer updates itself."
   grep -qsF "$DIR/web" "$DATA/desktop-settings.json" && echo "Now open T3 Code and choose View > Restore Bundled Frontend."
   echo "After that you can delete $DIR"
 }
 
-# json put:  their file with ours on top. json back: without ours, except what they changed since.
+# json put:  their file with ours on top; of their shortcuts, the ones of their own scripts stay. json back: without ours, except what they changed since.
 json() {
   osascript -l JavaScript - "$1" "$2" "$3" "$4" "$5" $SKIP >/dev/null 2>&1 <<'JS'
 ObjC.import("Foundation");
@@ -184,7 +201,12 @@ function read(path) {
   return JSON.parse(ObjC.unwrap(text));
 }
 function run([mode, ours, theirs, before, out, ...skip]) {
-  const mine = read(ours), now = read(theirs), old = read(before);
+  let mine = read(ours), now = read(theirs), old = read(before);
+  if (Array.isArray(mine)) {
+    const own = Array.isArray(now) ? now.filter((b) => String(b.command).startsWith("script.") && !mine.some((m) => m.key === b.key)) : [];
+    now = [...own, ...mine];
+    mine = {};
+  }
   for (const key of Object.keys(mine)) {
     if (skip.includes(key)) continue;
     if (mode === "put") now[key] = mine[key];

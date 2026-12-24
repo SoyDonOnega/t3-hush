@@ -32,7 +32,7 @@ fail() {
   exit 1
 }
 say "building interface for T3 $v"
-WORK=$(mktemp -d)
+WORK=$(mktemp -d) && [ -n "$WORK" ] || fail "download"
 cd "$WORK" || exit 1
 git clone -q --depth 1 --branch "v$v" https://github.com/pingdotgg/t3code src || fail "download"
 cd src || exit 1

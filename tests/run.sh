@@ -14,7 +14,8 @@ v="${3:-$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["t3"].r
 rm -f "$REPORT"
 cannot() { echo "could not try the interface: $1"; exit 2; }
 
-BOX=$(mktemp -d)
+# Without a folder of its own it must not go on: the cleaning below looks for its name.
+BOX=$(mktemp -d) && [ -n "$BOX" ] || exit 2
 # Everything it starts has this folder in its command, so nothing stays open afterwards.
 trap 'pkill -f "$BOX/" 2>/dev/null; sleep 1; pkill -9 -f "$BOX/" 2>/dev/null; rm -rf "$BOX"' EXIT
 NPM_CACHE=$(npm config get cache)

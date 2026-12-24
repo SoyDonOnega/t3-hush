@@ -23,7 +23,7 @@ cp -cR "$WEB" "$TMP/all/web" && cp -R settings install.sh LICENSE licenses "$TMP
 COPYFILE_DISABLE=1 tar --no-xattrs -czf "$TMP/adhd-approach.tar.gz" -C "$TMP/all" . || exit 1
 (cd "$TMP" && shasum -a 256 adhd-approach.tar.gz > adhd-approach.tar.gz.sha256)
 # Small, so install.sh can tell whether there is anything new before downloading the rest
-echo "$built" > "$TMP/interface"
+echo "$key" > "$TMP/interface"
 [ -n "$now" ] || gh release create "v$v" -R "$REPO" --title "For T3 Code $v" --notes "" >/dev/null || { say "installer not published"; exit 1; }
 gh release upload "v$v" -R "$REPO" --clobber "$TMP/adhd-approach.tar.gz" "$TMP/adhd-approach.tar.gz.sha256" "$TMP/interface" >/dev/null &&
   gh release edit "v$v" -R "$REPO" --notes "The interface built for T3 Code $v. Install it with install.sh.
