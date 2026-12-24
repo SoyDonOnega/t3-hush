@@ -2,6 +2,8 @@
 
 # T3 Hush
 
+**Shh! Lights out. Work on.**
+
 Version 0.1.0
 
 A custom frontend for [T3 Code](https://github.com/pingdotgg/t3code): the normal interface with less around it and more shortcuts, so that jumping between threads costs less. T3 Code itself is not modified.
