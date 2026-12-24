@@ -1524,6 +1524,29 @@ index 00df0acc..a10e3136 100644
                searchInputRef={threadSearchInputRef}
                searchQuery={threadSearchQuery}
                onSearchQueryChange={changeThreadSearch}
+diff --git a/apps/web/src/components/T3Logo.tsx b/apps/web/src/components/T3Logo.tsx
+new file mode 100644
+index 00000000..c437c536
+--- /dev/null
++++ b/apps/web/src/components/T3Logo.tsx
+@@ -0,0 +1,17 @@
++import type { SVGProps } from "react";
++
++/** t3-extras: T3 drawn as one loose line, with a foot and an arm. */
++export function T3Logo(props: SVGProps<SVGSVGElement>) {
++  return (
++    <svg {...props} viewBox="20 60 238 168" xmlns="http://www.w3.org/2000/svg">
++      <path
++        d="M 28 216 c 8 -7 20 -6 24 -1 c -7 3 -17 3 -24 1 C 44 202 56 190 66 172 M 40 72 C 70 69 98 70 126 69 C 127 78 127 87 126 96 C 117 97 108 97 99 97 C 100 122 100 148 99 172 C 88 173 77 173 66 172 C 67 148 67 122 66 98 C 57 98 49 98 41 97 C 40 89 40 80 40 72 M 138 70 C 160 68 182 69 202 70 C 203 82 201 92 192 104 C 210 112 214 132 208 150 C 200 178 160 182 137 164 C 140 155 143 148 148 142 C 162 152 180 150 181 138 C 182 126 168 122 156 123 C 156 116 158 110 168 97 C 158 97 148 97 139 97 C 138 88 138 79 138 70 M 208 150 C 216 160 218 149 226 150 c 10 1 6 14 13 13 c 5 -1 5 -8 8 -10"
++        fill="none"
++        stroke="currentColor"
++        strokeLinecap="round"
++        strokeLinejoin="round"
++        strokeWidth="9"
++      />
++    </svg>
++  );
++}
 diff --git a/apps/web/src/components/ThreadHoverCard.tsx b/apps/web/src/components/ThreadHoverCard.tsx
 index 8a5c4a33..8e84a000 100644
 --- a/apps/web/src/components/ThreadHoverCard.tsx
@@ -5742,7 +5765,7 @@ index 00000000..035baa59
 +  );
 +}
 diff --git a/apps/web/src/components/sidebar/SidebarChrome.tsx b/apps/web/src/components/sidebar/SidebarChrome.tsx
-index 28c7d064..5830b665 100644
+index 28c7d064..56609cb4 100644
 --- a/apps/web/src/components/sidebar/SidebarChrome.tsx
 +++ b/apps/web/src/components/sidebar/SidebarChrome.tsx
 @@ -1,4 +1,4 @@
@@ -5751,7 +5774,7 @@ index 28c7d064..5830b665 100644
  import type { ReactNode } from "react";
  import { T, useGT } from "gt-react";
  import { memo } from "react";
-@@ -7,14 +7,7 @@ import { Link, useLocation, useNavigate } from "@tanstack/react-router";
+@@ -7,17 +7,10 @@ import { Link, useLocation, useNavigate } from "@tanstack/react-router";
  import { useAtomValue } from "@effect/atom-react";
  import { useEnvironmentIdentificationMode } from "../../hooks/useSettings";
  import { useHiddenNavigationEntries } from "../../hooks/useHiddenNavigationEntries";
@@ -5765,7 +5788,11 @@ index 28c7d064..5830b665 100644
 -import { primaryServerKeybindingsAtom } from "../../state/server";
  import { cn } from "../../lib/utils";
  import { useIssuesSupported, usePullRequestsSupported } from "../../state/environments";
- import { T3Wordmark } from "../T3Wordmark";
+-import { T3Wordmark } from "../T3Wordmark";
++import { T3Logo } from "../T3Logo";
+ import {
+   resolveEnvironmentIdentificationPillLabel,
+   resolveSidebarStageBackdropVariant,
 @@ -25,7 +18,6 @@ import {
    useEnvironmentStageLabel,
  } from "../SidebarStageBackdrop";
@@ -5811,14 +5838,15 @@ index 28c7d064..5830b665 100644
    onWidthChange: (width: number) => void;
  }) {
    const observeWidth = (probe: HTMLDivElement) => {
-@@ -119,65 +103,21 @@ export function SidebarBrandWidthProbe({
+@@ -119,91 +103,30 @@ export function SidebarBrandWidthProbe({
        className="pointer-events-none invisible fixed top-0 left-0 flex w-max border-r border-transparent pr-3"
        ref={observeWidth}
      >
 -      <div className="ml-[var(--workspace-titlebar-content-left)] flex gap-1">
-+      <div className="ml-[calc(var(--workspace-controls-left)+8px)] flex gap-1">
-         <SidebarBrandMark onBackdrop={false} />
+-        <SidebarBrandMark onBackdrop={false} />
 -        {isElectron ? <div className="w-[calc(2*var(--workspace-titlebar-control-size))]" /> : null}
++      <div className="ml-[calc(var(--workspace-controls-left)+8px)] flex gap-1">
++        <T3Logo aria-hidden className="h-6 w-auto shrink-0" />
        </div>
      </div>
    );
@@ -5880,7 +5908,34 @@ index 28c7d064..5830b665 100644
          onBackdrop ? "text-white" : "text-foreground",
        )}
        to="/"
-@@ -260,13 +200,6 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
+     >
+-      <SidebarBrandMark onBackdrop={onBackdrop} />
++      <T3Logo aria-hidden className="h-6 w-auto shrink-0" />
+     </Link>
+   );
+ }
+ 
+-function SidebarBrandMark({ onBackdrop }: { onBackdrop: boolean }) {
+-  return (
+-    <span className="inline-flex min-w-0 items-baseline gap-1 text-sm font-medium tracking-tight">
+-      <T3Wordmark aria-label="T3" className="h-[1cap] w-auto shrink-0" />
+-      <span
+-        className={cn(
+-          "truncate [text-box:trim-both_cap_alphabetic] supports-[text-box:trim-both_cap_alphabetic]:py-1",
+-          onBackdrop ? "text-white/70" : "text-muted-foreground",
+-        )}
+-      >
+-        {/* oxlint-disable-next-line t3code/no-untranslated-copy -- product wordmark */}
+-        {"Code"}
+-      </span>
+-    </span>
+-  );
+-}
+-
+ function SidebarUtilityItem({
+   icon,
+   label,
+@@ -260,13 +183,6 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
      void navigate({ to: "/settings" });
    };
  
@@ -5894,7 +5949,7 @@ index 28c7d064..5830b665 100644
    const handleBackClick = () => {
      closeMobileSidebar();
      void navigateToMainApp();
-@@ -274,7 +207,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
+@@ -274,7 +190,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
  
    return (
      // Keep room for undo and updates at the minimum sidebar width.
@@ -5903,7 +5958,7 @@ index 28c7d064..5830b665 100644
        {isOnUtilityPage ? (
          <SidebarMenuItem className="min-w-0 flex-1">
            <SidebarMenuButton onClick={handleBackClick}>
-@@ -315,17 +248,10 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
+@@ -315,17 +231,10 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
                onClick={handleIssuesClick}
              />
            ) : null}
@@ -6848,6 +6903,31 @@ index b29b15f7..f109cf9c 100644
                ...style,
              } as React.CSSProperties
            }
+diff --git a/apps/web/src/components/ui/standalone-page.tsx b/apps/web/src/components/ui/standalone-page.tsx
+index 987c4c09..284ff6d9 100644
+--- a/apps/web/src/components/ui/standalone-page.tsx
++++ b/apps/web/src/components/ui/standalone-page.tsx
+@@ -1,6 +1,6 @@
+ import type { ReactNode } from "react";
+ 
+-import { T3Wordmark } from "../T3Wordmark";
++import { T3Logo } from "../T3Logo";
+ 
+ export function StandalonePage({ children }: { readonly children: ReactNode }) {
+   return (
+@@ -23,11 +23,7 @@ export function StandalonePageHeader({
+   return (
+     <>
+       <div className="flex items-baseline justify-between gap-3 text-muted-foreground">
+-        <span className="flex items-baseline gap-1.5" role="img" aria-label="T3 Code">
+-          <T3Wordmark className="h-3 w-auto shrink-0 text-foreground" aria-hidden />
+-          {/* oxlint-disable-next-line t3code/no-untranslated-copy -- product wordmark */}
+-          <span className="text-lg font-medium tracking-tight">Code</span>
+-        </span>
++        <T3Logo className="h-6 w-auto shrink-0 text-foreground" role="img" aria-label="T3 Code" />
+         {context ? <span className="text-sm">{context}</span> : null}
+       </div>
+       <h1 className="mt-6 text-xl leading-tight font-semibold">{title}</h1>
 diff --git a/apps/web/src/components/ui/tooltip.tsx b/apps/web/src/components/ui/tooltip.tsx
 index d8fdbe69..120eba8a 100644
 --- a/apps/web/src/components/ui/tooltip.tsx

@@ -1,8 +1,14 @@
+<img src="docs/logo.svg" width="96" alt="">
+
 # t3-adhd-approach
+
+Version 0.1.0
 
 A custom frontend for [T3 Code](https://github.com/pingdotgg/t3code): the normal interface with less around it and more shortcuts, so that jumping between threads costs less. T3 Code itself is not modified.
 
 This is an unofficial project. It is not affiliated with or endorsed by T3 Tools, Inc.
+
+▶ [Watch the 67-second tour](docs/approach.mp4)
 
 ## What it adds
 
@@ -78,8 +84,9 @@ With Git, Node.js and Python 3, clone the repository and run `./build.sh`. The r
 | `tests/` | Tries the built interface in a hidden browser with a throwaway T3 Code. It uses no model |
 | `install.sh` | Installs the interface already built, updates it or takes it out |
 | `release.sh` | Publishes what `install.sh` downloads |
+| `docs/` | The logo and the video |
 | `build.sh` | Downloads the T3 Code source for your version, applies the patch and builds |
-| `upstream.json` | The T3 Code version the patch was made for |
+| `upstream.json` | The version of this interface and the T3 Code version the patch was made for |
 
 New upstream code never comes in on its own: it is reviewed first and then the patch is updated.
 
