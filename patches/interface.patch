@@ -1069,7 +1069,7 @@ index 00000000..2d827d72
 +  };
 +}
 diff --git a/apps/web/src/components/RightPanelTabs.tsx b/apps/web/src/components/RightPanelTabs.tsx
-index a30422e3..b870c628 100644
+index a30422e3..48c9bdd1 100644
 --- a/apps/web/src/components/RightPanelTabs.tsx
 +++ b/apps/web/src/components/RightPanelTabs.tsx
 @@ -25,6 +25,7 @@ import type {
@@ -1315,15 +1315,6 @@ index a30422e3..b870c628 100644
      {
        label: msg("Terminal"),
        icon: TerminalSquare,
-@@ -1744,7 +1732,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
-       <div
-         className={cn(
-           "flex h-[var(--workspace-topbar-height)] min-h-[var(--workspace-topbar-height)] shrink-0 items-center gap-1 pl-2",
--          props.mode === "inline" && !props.layoutControls ? "pr-28" : "pr-3",
-+          props.mode === "inline" && !props.layoutControls ? "pr-12" : "pr-3",
-           ownsDesktopTitleBar && "drag-region",
-           ownsDesktopTitleBar && "wco:pr-(--workspace-native-controls-inset)",
-           props.mode === "inline" && props.maximized && COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS,
 @@ -1858,46 +1846,6 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
                    >
                      {addSurfaceActions.map((action) => {
@@ -1371,15 +1362,6 @@ index a30422e3..b870c628 100644
                        return (
                          <SurfaceMenuItem
                            key={action.label}
-@@ -1973,7 +1921,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
-         {ownsDesktopTitleBar ? (
-           <span
-             aria-hidden
--            className="pointer-events-none fixed top-[var(--workspace-controls-top)] right-[var(--workspace-controls-right)] h-[var(--workspace-topbar-height)] w-28 [-webkit-app-region:no-drag]"
-+            className="pointer-events-none fixed top-[var(--workspace-controls-top)] right-[var(--workspace-controls-right)] h-[var(--workspace-topbar-height)] w-10 [-webkit-app-region:no-drag]"
-           />
-         ) : null}
-       </div>
 diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
 index 00df0acc..a10e3136 100644
 --- a/apps/web/src/components/Sidebar.tsx
@@ -2635,6 +2617,19 @@ index f496f184..e1b64995 100644
        <div className="relative flex items-center gap-1">
          <WorkDisclosure
            expanded={row.expanded}
+diff --git a/apps/web/src/components/chat/PanelLayoutControls.tsx b/apps/web/src/components/chat/PanelLayoutControls.tsx
+index 75c51d6a..41524248 100644
+--- a/apps/web/src/components/chat/PanelLayoutControls.tsx
++++ b/apps/web/src/components/chat/PanelLayoutControls.tsx
+@@ -97,7 +97,7 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
+   return (
+     <div
+       className="flex h-full shrink-0 items-center gap-1 [-webkit-app-region:no-drag]"
+-      data-panel-layout-controls
++      data-panel-layout-controls={showThreadPanelControl || showTerminalControl ? "thread" : "page"}
+     >
+       {showThreadPanelControl ? threadPanelControl : null}
+       {showTerminalControl ? (
 diff --git a/apps/web/src/components/chat/ProviderModelPicker.tsx b/apps/web/src/components/chat/ProviderModelPicker.tsx
 index 6d33b6ab..cd1fca61 100644
 --- a/apps/web/src/components/chat/ProviderModelPicker.tsx
@@ -7135,15 +7130,15 @@ index 67b11e60..6209e5fe 100644
      unsnoozeThread,
      pinThread,
 diff --git a/apps/web/src/index.css b/apps/web/src/index.css
-index ae43e5fc..10608162 100644
+index ae43e5fc..34a3535b 100644
 --- a/apps/web/src/index.css
 +++ b/apps/web/src/index.css
 @@ -1618,6 +1618,11 @@ html[data-theme-id] [data-chat-header] [data-toolbar-control] {
     the panel opens. They only take the themed foreground; hover and pressed
     keep the base ghost accent. The tooltip trigger's data-slot wins over the
     toggle's when the trigger renders the toggle, so match both. */
-+/* t3-extras: the three panels open with their shortcuts, so their buttons are not shown. */
-+[data-panel-layout-controls] {
++/* t3-extras: the three panels of a thread open with their shortcuts, so their buttons are not shown. */
++[data-panel-layout-controls="thread"] {
 +  display: none;
 +}
 +

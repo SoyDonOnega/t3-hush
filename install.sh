@@ -57,8 +57,7 @@ main() {
   fi
   echo "Getting the interface for T3 Code $v..."
   get tar.gz && get tar.gz.sha256 ||
-    stop "There is no interface for T3 Code $v yet, or no access to it. Nothing has changed.
-While the repository is private you need an invitation and the GitHub CLI: gh auth login"
+    stop "There is no interface for T3 Code $v yet, or no connection. Nothing has changed."
   (cd "$TMP" && shasum -a 256 -c tar.gz.sha256 >/dev/null 2>&1) || stop "The download is damaged. Nothing has changed, run this again."
   mkdir "$TMP/new"
   tar -xzf "$TMP/tar.gz" -C "$TMP/new" && [ -f "$TMP/new/web/index.html" ] || stop "The download is not complete. Nothing has changed."

@@ -315,8 +315,14 @@ await check("Settings have the shortcuts", async () => {
 });
 
 // Panels
-await check("no buttons at the top right", async () => {
-  await is(() => count("[data-panel-layout-controls] button, [data-right-panel-toggle], [data-thread-panel-toggle]"), 0);
+await check("no panel buttons at the top right of a thread, one in the issues", async () => {
+  const buttons = () => count("[data-panel-layout-controls] button");
+  await is(buttons, 0);
+  await press("Meta+I");
+  await is(buttons, 1);
+  await press("Escape");
+  await is(at, "write");
+  await is(buttons, 0);
 });
 await check("Cmd+Shift+P lists what to open, without letters", async () => {
   await press("Meta+Shift+P");

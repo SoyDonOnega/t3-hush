@@ -86,12 +86,6 @@ You need a Mac with [T3 Code](https://t3.codes), opened once. Close it and run:
 curl -fsSL https://raw.githubusercontent.com/SoyDonOnega/t3-hush/main/install.sh | bash
 ```
 
-While this repository is private you need an invitation and the [GitHub CLI](https://cli.github.com), signed in:
-
-```bash
-gh api repos/SoyDonOnega/t3-hush/contents/install.sh -H "Accept: application/vnd.github.raw" | bash
-```
-
 Then, in T3 Code:
 
 1. Choose **View → Use Custom Frontend…**
