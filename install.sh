@@ -9,14 +9,14 @@
 set -uo pipefail
 
 main() {
-  REPO="SoyDonOnega/t3-adhd-approach"
+  REPO="SoyDonOnega/t3-hush"
   DATA="$(printenv T3CODE_HOME || echo "$HOME/.t3")/userdata"
-  DIR="$HOME/.t3/frontends/adhd-approach"
+  DIR="$HOME/.t3/frontends/t3-hush"
   BACKUP="$DIR/backup"
   FILES="keybindings.json settings.json client-settings.json"
   # What each person chooses: the model, and what the agent may do without asking.
   SKIP="defaultModelSelection defaultRuntimeMode"
-  TASK="com.t3-adhd-approach.update"
+  TASK="com.t3-hush.update"
   PLIST="$HOME/Library/LaunchAgents/$TASK.plist"
   export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin"
   stop() { echo "$1" >&2; exit 1; }
@@ -28,6 +28,8 @@ main() {
   done
   [ -n "$APP" ] || stop "T3 Code is not installed. Get it from https://t3.codes, open it once and run this again."
   is_open() { ps -axww -o command= | grep -F "$APP/Contents/" | grep -vqF "grep -F"; }
+
+  [ ! -d "$DIR/.git" ] || stop "$DIR holds the source of this interface. Use build.sh there."
 
   mode="$1"
   case "$mode" in "" | --settings | --manual) ;; --auto) auto ;; --undo) undo; return ;; *) stop "Use it with nothing, --settings, --manual or --undo." ;; esac
@@ -54,12 +56,12 @@ main() {
     exec /bin/bash "$DIR/install.sh" --auto
   fi
   echo "Getting the interface for T3 Code $v..."
-  get adhd-approach.tar.gz && get adhd-approach.tar.gz.sha256 ||
+  get t3-hush.tar.gz && get t3-hush.tar.gz.sha256 ||
     stop "There is no interface for T3 Code $v yet, or no access to it. Nothing has changed.
 While the repository is private you need an invitation and the GitHub CLI: gh auth login"
-  (cd "$TMP" && shasum -a 256 -c adhd-approach.tar.gz.sha256 >/dev/null 2>&1) || stop "The download is damaged. Nothing has changed, run this again."
+  (cd "$TMP" && shasum -a 256 -c t3-hush.tar.gz.sha256 >/dev/null 2>&1) || stop "The download is damaged. Nothing has changed, run this again."
   mkdir "$TMP/new"
-  tar -xzf "$TMP/adhd-approach.tar.gz" -C "$TMP/new" && [ -f "$TMP/new/web/index.html" ] || stop "The download is not complete. Nothing has changed."
+  tar -xzf "$TMP/t3-hush.tar.gz" -C "$TMP/new" && [ -f "$TMP/new/web/index.html" ] || stop "The download is not complete. Nothing has changed."
 
   mkdir -p "$DIR"
   if [ -n "$settings" ]; then

@@ -1,6 +1,6 @@
 <img src="docs/logo.svg" width="96" alt="">
 
-# t3-adhd-approach
+# T3 Hush
 
 Version 0.1.0
 
@@ -8,7 +8,7 @@ A custom frontend for [T3 Code](https://github.com/pingdotgg/t3code): the normal
 
 This is an unofficial project. It is not affiliated with or endorsed by T3 Tools, Inc.
 
-▶ [Watch the 67-second tour](docs/approach.mp4)
+▶ [Watch the 67-second tour](docs/t3-hush.mp4)
 
 ## What it adds
 
@@ -45,13 +45,13 @@ It also lets you use Option+Space as a shortcut and makes the highlighted row of
 You need [T3 Code](https://t3.codes), opened once. Close it and run:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/SoyDonOnega/t3-adhd-approach/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/SoyDonOnega/t3-hush/main/install.sh | bash
 ```
 
 While this repository is private you need an invitation and the [GitHub CLI](https://cli.github.com), signed in:
 
 ```sh
-gh api repos/SoyDonOnega/t3-adhd-approach/contents/install.sh -H "Accept: application/vnd.github.raw" | bash
+gh api repos/SoyDonOnega/t3-hush/contents/install.sh -H "Accept: application/vnd.github.raw" | bash
 ```
 
 It downloads the interface already built for your version of T3 Code, keeps a copy of your shortcuts and settings and puts these. Then open T3 Code, choose **View → Use Custom Frontend…**, paste the folder it gives you and choose **Trust and Use**.
@@ -64,10 +64,10 @@ Your shortcuts are replaced, except the ones of your own scripts. It does not ch
 
 | Command | What it does |
 |---|---|
-| `~/.t3/frontends/adhd-approach/install.sh` | Updates the interface now |
-| `~/.t3/frontends/adhd-approach/install.sh --settings` | Also puts the shortcuts and settings again. The shortcuts you had are kept in `keybindings.last.json` |
-| `~/.t3/frontends/adhd-approach/install.sh --manual` | Stops the automatic updates |
-| `~/.t3/frontends/adhd-approach/install.sh --undo` | Takes the task out and gives you back what you had. Then choose **View → Restore Bundled Frontend** |
+| `~/.t3/frontends/t3-hush/install.sh` | Updates the interface now |
+| `~/.t3/frontends/t3-hush/install.sh --settings` | Also puts the shortcuts and settings again. The shortcuts you had are kept in `keybindings.last.json` |
+| `~/.t3/frontends/t3-hush/install.sh --manual` | Stops the automatic updates |
+| `~/.t3/frontends/t3-hush/install.sh --undo` | Takes the task out and gives you back what you had. Then choose **View → Restore Bundled Frontend** |
 
 The update button in the sidebar is hidden, because a new version can stop fitting this interface: T3 Code still updates from **Settings → About**, and the providers and servers from **Settings → Providers** and **Environments**.
 

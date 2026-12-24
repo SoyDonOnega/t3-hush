@@ -5,7 +5,7 @@
 set -uo pipefail
 export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 DIR="$(cd "$(dirname "$0")" && pwd)"
-REPO="SoyDonOnega/t3-adhd-approach"
+REPO="SoyDonOnega/t3-hush"
 say() { echo "$(date '+%F %T') $1"; }
 WEB="$(cd "$1" && pwd)" || exit 1
 cd "$DIR" || exit 1
@@ -22,12 +22,12 @@ TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 mkdir "$TMP/all"
 cp -cR "$WEB" "$TMP/all/web" && cp -R settings install.sh LICENSE licenses "$TMP/all/" || exit 1
-COPYFILE_DISABLE=1 tar --no-xattrs -czf "$TMP/adhd-approach.tar.gz" -C "$TMP/all" . || exit 1
-(cd "$TMP" && shasum -a 256 adhd-approach.tar.gz > adhd-approach.tar.gz.sha256)
+COPYFILE_DISABLE=1 tar --no-xattrs -czf "$TMP/t3-hush.tar.gz" -C "$TMP/all" . || exit 1
+(cd "$TMP" && shasum -a 256 t3-hush.tar.gz > t3-hush.tar.gz.sha256)
 # Small, so install.sh can tell whether there is anything new before downloading the rest
 echo "$key" > "$TMP/interface"
 [ -n "$now" ] || gh release create "v$v" -R "$REPO" --title "$title" --notes "" >/dev/null || { say "installer not published"; exit 1; }
-gh release upload "v$v" -R "$REPO" --clobber "$TMP/adhd-approach.tar.gz" "$TMP/adhd-approach.tar.gz.sha256" "$TMP/interface" >/dev/null &&
-  gh release edit "v$v" -R "$REPO" --title "$title" --notes "T3 ADHD approach $mine, built for T3 Code $v. Install it with install.sh.
+gh release upload "v$v" -R "$REPO" --clobber "$TMP/t3-hush.tar.gz" "$TMP/t3-hush.tar.gz.sha256" "$TMP/interface" >/dev/null &&
+  gh release edit "v$v" -R "$REPO" --title "$title" --notes "T3 Hush $mine, built for T3 Code $v. Install it with install.sh.
 
 $key" >/dev/null && say "installer published ($v)" || { say "installer not published"; exit 1; }
