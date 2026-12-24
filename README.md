@@ -36,21 +36,33 @@ It also lets you use Option+Space as a shortcut and makes the highlighted row of
 
 ## Install (macOS)
 
-You need T3 Code, Git, Node.js and Python 3.
+You need [T3 Code](https://t3.codes), opened once. Close it and run:
 
 ```sh
-git clone https://github.com/SoyDonOnega/t3-adhd-approach.git
-cd t3-adhd-approach
-./build.sh
+curl -fsSL https://raw.githubusercontent.com/SoyDonOnega/t3-adhd-approach/main/install.sh | bash
 ```
 
-Then in T3 Code choose **View → Use Custom Frontend…**, paste the full path of the `web` folder and choose **Trust and Use**. To go back, choose **View → Restore Bundled Frontend**.
+While this repository is private you need an invitation and the [GitHub CLI](https://cli.github.com), signed in:
 
-After T3 Code updates, run `git pull && ./build.sh` again. The update button in the sidebar is hidden, because a new version can stop fitting this interface: T3 Code still updates from **Settings → About**.
+```sh
+gh api repos/SoyDonOnega/t3-adhd-approach/contents/install.sh -H "Accept: application/vnd.github.raw" | bash
+```
 
-## The shortcuts and settings
+It downloads the interface already built for your version of T3 Code, keeps a copy of your shortcuts and settings and puts these. Then open T3 Code, choose **View → Use Custom Frontend…**, paste the folder it gives you and choose **Trust and Use**.
 
-`settings/` has the shortcuts, the settings and the theme this interface is used with. Several shortcuts in the table need them. To use them, close T3 Code, keep a copy of your own `~/.t3/userdata`, copy the files of `settings/` over it and open T3 Code again. They replace yours.
+It does not change your threads, projects, accounts, model or permissions. If there is no interface for your version yet, it changes nothing.
+
+| Command | What it does |
+|---|---|
+| `~/.t3/frontends/adhd-approach/install.sh` | Updates the interface. Run it after T3 Code updates |
+| `~/.t3/frontends/adhd-approach/install.sh --settings` | Also puts the shortcuts and settings again |
+| `~/.t3/frontends/adhd-approach/install.sh --undo` | Gives you back what you had. Then choose **View → Restore Bundled Frontend** |
+
+The update button in the sidebar is hidden, because a new version can stop fitting this interface: T3 Code still updates from **Settings → About**.
+
+## Build it yourself
+
+With Git, Node.js and Python 3, clone the repository and run `./build.sh`. The result is in `web`.
 
 ## What is inside
 
@@ -59,6 +71,8 @@ After T3 Code updates, run `git pull && ./build.sh` again. The update button in 
 | `patches/interface.patch` | The changes to T3 Code (web only) |
 | `settings/` | The shortcuts, settings and theme it is used with |
 | `tests/` | Tries the built interface in a hidden browser with a throwaway T3 Code. It uses no model |
+| `install.sh` | Installs the interface already built, updates it or takes it out |
+| `release.sh` | Publishes what `install.sh` downloads |
 | `build.sh` | Downloads the T3 Code source for your version, applies the patch and builds |
 | `upstream.json` | The T3 Code version the patch was made for |
 | `watch.sh` | Reports when T3 Code publishes a new version |

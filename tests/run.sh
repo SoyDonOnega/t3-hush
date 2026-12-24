@@ -19,8 +19,10 @@ BOX=$(mktemp -d)
 trap 'pkill -f "$BOX/" 2>/dev/null; sleep 1; pkill -9 -f "$BOX/" 2>/dev/null; rm -rf "$BOX"' EXIT
 NPM_CACHE=$(npm config get cache)
 mkdir -p "$BOX/home" "$BOX/data/userdata/themes" "$BOX/shots"
-cp "$HERE"/../settings/keybindings.json "$HERE"/../settings/settings.json "$BOX/data/userdata/"
-cp "$HERE"/../settings/themes/*.json "$BOX/data/userdata/themes/"
+# T3_SETTINGS tries other settings, such as the ones that install.sh leaves
+SETTINGS="$(cd "${T3_SETTINGS:-$HERE/../settings}" && pwd)" || exit 2
+cp "$SETTINGS/keybindings.json" "$SETTINGS/settings.json" "$BOX/data/userdata/"
+cp "$SETTINGS"/themes/*.json "$BOX/data/userdata/themes/"
 
 # T3 Code itself, the same version, from npm
 npm install --silent --no-audit --no-fund --prefix "$BOX/t3" "t3@$v" >/dev/null 2>&1 || cannot "T3 $v is not on npm"
@@ -45,7 +47,7 @@ link=$(t3 pair --ttl 10m 2>&1 | grep -oE 'https?://[^ ]*(token|pair)[^ ]*' | hea
 [ -n "$link" ] || cannot "no way in"
 
 cd "$SRC" || exit 2
-node "$HERE/interface.mjs" "$SRC" "$link" "http://127.0.0.1:$port" "$WEB" "$BOX" "$HERE/../settings/client-settings.json" > "$BOX/out.txt" 2>&1
+node "$HERE/interface.mjs" "$SRC" "$link" "http://127.0.0.1:$port" "$WEB" "$BOX" "$SETTINGS/client-settings.json" > "$BOX/out.txt" 2>&1
 code=$?
 cat "$BOX/out.txt"
 [ -n "${T3_SHOTS:-}" ] && mkdir -p "$T3_SHOTS" && cp "$BOX"/shots/* "$BOX/server.log" "$T3_SHOTS/" 2>/dev/null
