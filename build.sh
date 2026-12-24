@@ -1,7 +1,7 @@
 #!/bin/bash
 # Builds the interface for the T3 Code installed on this Mac, from the reviewed patches in this repo.
 # The result goes to ./web, or to the folder given as the first argument. With T3_VERSION it builds for
-# that version instead of the installed one, checks the types too and leaves notices to the caller.
+# that version instead of the installed one, checks the types, tries the result (tests/) and leaves notices to the caller.
 set -uo pipefail
 export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -46,10 +46,20 @@ if [ -n "${T3_VERSION:-}" ]; then
 fi
 (cd apps/web && PATH="$WORK/src/node_modules/.bin:$PATH" T3CODE_WEB_SOURCEMAP=0 vp build) || fail "build"
 [ -f apps/web/dist/index.html ] && grep -rqs 'cannot be snoozed right now' apps/web/dist/assets && grep -rqs 't3-extras:close-app-modal' apps/web/dist/assets || fail "incomplete build"
+# A new T3 Code can accept the changes, build and still behave in another way: try it before using it.
+if [ -n "${T3_VERSION:-}" ]; then
+  for _ in 1 2; do
+    bash "$DIR/tests/run.sh" "$WORK/src/apps/web/dist" "$WORK/src" "$v"
+    tried=$?
+    [ "$tried" = 0 ] && break
+  done
+  [ "$tried" = 1 ] && { cp apps/web/failures.txt "$STATE/failures.txt"; fail "broken"; }
+  [ "$tried" = 0 ] || fail "not tried"
+fi
 mkdir -p "$OUT"
 rsync -a --exclude '*.map' --exclude index.html apps/web/dist/ "$OUT/" || fail "copy"
 rsync -a apps/web/dist/index.html "$OUT/index.html" || fail "copy"
 rsync -a --delete --exclude '*.map' apps/web/dist/ "$OUT/"
 echo "$key" > "$STATE/version"
-rm -f "$STATE/failed-version" "$STATE/failed-reason"
+rm -f "$STATE/failed-version" "$STATE/failed-reason" "$STATE/failures.txt"
 notify "Interface built for T3 $v"

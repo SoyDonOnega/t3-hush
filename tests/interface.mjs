@@ -1,0 +1,390 @@
+// One pass over everything this interface changes, in one hidden browser. See run.sh.
+import { createRequire } from "node:module";
+import fs from "node:fs";
+import path from "node:path";
+
+const [, , source, link, origin, web, box, clientSettings] = process.argv;
+const { chromium } = createRequire(source + "/apps/web/package.json")("playwright");
+const CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+const TYPES = { js: "text/javascript", css: "text/css", html: "text/html", svg: "image/svg+xml", png: "image/png", woff2: "font/woff2", json: "application/json", wasm: "application/wasm", ico: "image/x-icon" };
+
+let browser;
+try {
+  browser = await chromium.launchPersistentContext(box + "/profile", {
+    ...(fs.existsSync(CHROME) ? { executablePath: CHROME } : {}),
+    viewport: { width: 1440, height: 900 },
+    colorScheme: "dark",
+    locale: "en-US",
+  });
+} catch (error) {
+  console.log("no browser:", String(error).slice(0, 300));
+  process.exit(2);
+}
+await browser.grantPermissions(["local-network-access"], { origin }).catch(() => {});
+// The files of the interface come from its folder; the rest, from T3 Code.
+await browser.route(origin + "/**", async (route) => {
+  const request = route.request();
+  let name = path.join(web, new URL(request.url()).pathname);
+  if (request.isNavigationRequest()) name = path.join(web, "index.html");
+  if (request.method() === "GET" && fs.existsSync(name) && fs.statSync(name).isFile())
+    return route.fulfill({ body: fs.readFileSync(name), contentType: TYPES[path.extname(name).slice(1)] ?? "application/octet-stream" });
+  return route.continue();
+});
+const settings = JSON.parse(fs.readFileSync(clientSettings, "utf8"));
+const p = browser.pages()[0];
+const errors = [];
+p.on("pageerror", (error) => errors.push(String(error).slice(0, 200)));
+
+const press = (key, times = 1) => (async () => { for (let i = 0; i < times; i++) await p.keyboard.press(key); })();
+/** A key as a Spanish keyboard sends it. */
+const send = (init) =>
+  p.evaluate((init) => document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, composed: true, ...init })), init);
+/** Where the keyboard is. */
+const at = () =>
+  p.evaluate(() => {
+    const a = document.activeElement;
+    if (a.closest("[data-terminal-owner]")) return "terminal";
+    if (a.isContentEditable) return "write";
+    if (a.matches('[data-workspace-area="sidebar"] input[type=search]')) return "search";
+    if (a.dataset.sidebarRow) return "row";
+    if (a.dataset.settingsSection) return a.dataset.settingsSection;
+    if (a.hasAttribute("data-surface-list")) return "surfaces";
+    return a.tagName.toLowerCase() + " " + (a.getAttribute("aria-label") ?? "");
+  });
+const row = () => p.evaluate(() => document.activeElement.dataset.sidebarRow ?? null);
+const route = () => p.evaluate(() => location.pathname);
+const count = (selector) => p.evaluate((s) => [...document.querySelectorAll(s)].filter((e) => e.checkVisibility()).length, selector);
+const threads = () => count("[data-thread-item] [data-sidebar-row]");
+const rotation = (selector) => p.evaluate((s) => getComputedStyle(document.querySelector(s), "::before").rotate, selector);
+const box$ = () => p.locator("[contenteditable=true]:visible").first();
+const sidebarOpen = () => p.evaluate(() => document.querySelector("[data-sidebar-state]")?.dataset.sidebarState === "expanded");
+const open = async (title) => {
+  await p.locator('[data-workspace-area="sidebar"]').getByText(title, { exact: true }).first().click();
+  await is(at, "write").catch(() => box$().click());
+};
+/** Waits for a value instead of a fixed time, so a pass takes as little as the machine needs. */
+async function is(read, wanted, ms = 6000) {
+  const end = Date.now() + ms;
+  let value;
+  do {
+    value = await read();
+    if (typeof wanted === "function" ? wanted(value) : value === wanted) return value;
+    await p.waitForTimeout(40);
+  } while (Date.now() < end);
+  throw new Error("got " + JSON.stringify(value) + (typeof wanted === "function" ? "" : ", wanted " + JSON.stringify(wanted)));
+}
+/** Moves with a key until something is true. */
+async function until(key, done, max = 40) {
+  for (let i = 0; i < max; i++) {
+    if (await done()) return;
+    await press(key);
+    await p.waitForTimeout(60);
+  }
+  if (!(await done())) throw new Error("not reached with " + key);
+}
+
+const failures = [];
+let passed = 0;
+async function check(name, run) {
+  const began = Date.now();
+  try {
+    await run();
+    passed++;
+    console.log("ok   " + name + " (" + (Date.now() - began) + " ms)");
+  } catch (error) {
+    failures.push(name);
+    console.log("FAIL " + name + ": " + String(error.message ?? error).split("\n")[0].slice(0, 220));
+    await p.screenshot({ path: box + "/shots/" + name.replace(/\W+/g, "-") + ".png" }).catch(() => {});
+    await home().catch(() => {});
+  }
+}
+/** A known place to go on from after a failure. */
+async function home() {
+  await p.goto(origin + "/");
+  await p.waitForSelector("[data-thread-item]", { timeout: 20000 });
+  if (!(await sidebarOpen())) await press("Meta+Shift+L");
+  await open("Hilo Uno");
+}
+
+try {
+  await p.addInitScript((mine) => {
+    const key = "t3code:client-settings:v1";
+    if (localStorage.getItem(key + ":test")) return;
+    localStorage.setItem(key + ":test", "1");
+    localStorage.setItem(key, JSON.stringify(mine));
+  }, settings);
+  await p.goto(link);
+  await p.waitForTimeout(2500);
+  const start = p.getByRole("button", { name: "Start", exact: true });
+  if (await start.count()) await start.click();
+  await home();
+} catch (error) {
+  await p.screenshot({ path: box + "/shots/start.png" }).catch(() => {});
+  console.log("FAIL opens: " + String(error).split("\n")[0], errors.join(" | "));
+  await browser.close();
+  process.exit(1);
+}
+
+// The list of threads
+await check("Tab chooses in the list and Tab goes back", async () => {
+  await press("Tab");
+  await is(at, "row");
+  await is(() => rotation(":focus"), "-45deg");
+  const first = await row();
+  await press("ArrowDown");
+  await is(row, (key) => key !== first && key !== null);
+  await press("Tab");
+  await is(at, "write");
+  await press("Tab");
+  await is(at, "row");
+  await press("Escape");
+  await is(at, "write");
+});
+await check("up from the first row reaches the search", async () => {
+  await press("Tab");
+  await is(at, "row");
+  await until("ArrowUp", async () => (await at()) === "search");
+  await press("ArrowDown");
+  await is(at, "row");
+  await press("ArrowUp");
+  await is(at, "search");
+  await press("Escape");
+  await is(at, "write");
+});
+await check("Cmd+E searches the threads and Enter opens one", async () => {
+  await press("Meta+E");
+  await is(at, "search");
+  await p.keyboard.type("Tres");
+  await is(() => count("#sidebar-thread-search-results [role=option]"), (n) => n > 0);
+  await until("ArrowDown", () => p.evaluate(() => !!document.querySelector("#sidebar-thread-search-results [aria-selected=true]")), 3);
+  await press("Enter");
+  await is(() => p.title(), (title) => title.includes("Tres"));
+  await is(at, "write");
+  await is(() => p.locator('[data-workspace-area="sidebar"] input[type=search]').inputValue(), "");
+});
+await check("Enter in the list opens the thread, ready to write", async () => {
+  await press("Tab");
+  await is(at, "row");
+  await until("ArrowDown", () => p.evaluate(() => document.activeElement.textContent.includes("Hilo Dos")), 12).catch(() =>
+    until("ArrowUp", () => p.evaluate(() => document.activeElement.textContent.includes("Hilo Dos")), 12));
+  await press("Enter");
+  await is(() => p.title(), (title) => title.includes("Dos"));
+  await is(at, "write");
+});
+await check("a closed sidebar opens to choose and closes after", async () => {
+  await press("Meta+Shift+L");
+  await is(sidebarOpen, false);
+  await press("Tab");
+  await is(at, "row");
+  await is(sidebarOpen, true);
+  await press("Escape");
+  await is(sidebarOpen, false);
+  await is(at, "write");
+  await press("Meta+Shift+L");
+  await is(sidebarOpen, true);
+});
+
+// Closing and starting threads
+await check("Ctrl+Space settles and Ctrl+Z brings back, one after another", async () => {
+  await open("Hilo Dos");
+  const all = await threads();
+  await press("Control+Space");
+  await is(threads, all - 1);
+  await open("Hilo Tres");
+  await press("Control+Space");
+  await is(threads, all - 2);
+  await press("Control+Z");
+  await is(() => p.title(), (title) => title.includes("Tres"));
+  await press("Control+Z");
+  await is(() => p.title(), (title) => title.includes("Dos"));
+  await is(threads, all);
+});
+await check("Delete in the list settles", async () => {
+  await open("Hilo Dos");
+  const all = await threads();
+  await press("Tab");
+  await is(at, "row");
+  await press("Delete");
+  await is(threads, all - 1);
+  await press("Escape");
+  await is(at, "write");
+  await press("Control+Z");
+  await is(threads, all);
+});
+await check("Option+Space starts a thread and Ctrl+Space drops the draft", async () => {
+  await open("Hilo Uno");
+  await press("Alt+Space");
+  await is(route, (at) => at.startsWith("/draft/"));
+  await is(at, "write");
+  await is(() => p.getByText("or start without a project").count(), 0);
+  await press("Control+Space");
+  await is(route, (at) => !at.startsWith("/draft/"));
+  await is(at, "write");
+});
+await check("Option+Shift+Space asks for the project", async () => {
+  await press("Alt+Shift+Space");
+  await is(() => count("[data-slot=command-item], [role=option]"), (n) => n > 0);
+  await until("Escape", async () => (await at()) === "write", 4);
+});
+await check("Option+Shift+N starts without a project", async () => {
+  await press("Alt+Shift+N");
+  await is(route, (at) => at.startsWith("/draft/"));
+  await press("Control+Space");
+  await is(route, (at) => !at.startsWith("/draft/"));
+  await open("Hilo Uno");
+});
+await check("Ctrl+Option+Space opens the snooze menu", async () => {
+  await press("Control+Alt+Space");
+  await is(() => count("[role=menuitem], [role=option]"), (n) => n > 1);
+  await press("Escape");
+  await is(() => count("[role=menuitem], [role=option]"), 0);
+  await box$().click();
+});
+
+// The message box
+await check("the message box is bare: no hint, microphone or send button", async () => {
+  await is(at, "write");
+  const names = await p.evaluate(() => {
+    const surface = [...document.querySelectorAll("[data-chat-composer-main-surface]")].find((e) => e.checkVisibility());
+    return [...surface.querySelectorAll("button")].filter((e) => e.checkVisibility()).map((e) => e.getAttribute("aria-label") ?? e.textContent).join(" | ");
+  });
+  if (/send|dictat|micro|voice|attach/i.test(names)) throw new Error("buttons: " + names);
+  await is(() => p.evaluate(() => getComputedStyle(document.activeElement).caretColor), "rgba(0, 0, 0, 0)");
+  await is(() => p.getByText(/^Ask anything/).count(), 0);
+});
+await check("Cmd+N attaches files", async () => {
+  const chooser = p.waitForEvent("filechooser", { timeout: 4000 });
+  await press("Meta+N");
+  await chooser;
+});
+await check("Cmd+M chooses the model", async () => {
+  await box$().click();
+  await press("Meta+M");
+  await is(() => p.getByText(/Opus|Sonnet|Haiku/).count(), (n) => n > 2);
+  await press("Escape");
+  await is(at, "write");
+});
+
+// Pages and windows
+await check("Cmd+J opens the filter of the list, not the terminal", async () => {
+  await press("Meta+J");
+  await is(() => count("[role=menu], [role=listbox], [role=dialog]"), (n) => n > 0);
+  await is(() => count("[data-terminal-owner]"), 0);
+  await press("Escape");
+  await is(() => count("[role=menu], [role=listbox], [role=dialog]"), 0);
+  await box$().click();
+});
+for (const [key, page] of [["I", "/issues"], ["Y", "/pull-requests"]])
+  await check("Cmd+" + key + " opens " + page + " and Esc goes back to write", async () => {
+    await press("Meta+" + key);
+    await is(route, (at) => at.startsWith(page));
+    await p.waitForTimeout(400);
+    await press("Escape");
+    await is(route, (at) => !at.startsWith(page));
+    await is(at, "write");
+  });
+await check("Cmd+U opens the usage", async () => {
+  await press("Meta+U");
+  await is(() => count("[role=dialog]"), 1);
+  await press("Escape");
+  await is(() => count("[role=dialog]"), 0);
+  await is(at, "write");
+});
+await check("Settings open in their search and the arrows go down the list", async () => {
+  await send({ key: ",", code: "Comma", metaKey: true });
+  await is(route, (at) => at.startsWith("/settings"));
+  await is(at, "input Search settings");
+  // The page holds the search focused for some frames while it opens.
+  await p.waitForTimeout(400);
+  await press("ArrowDown");
+  await is(at, "/settings/general");
+  await press("ArrowDown");
+  await is(at, "/settings/appearance");
+  await is(() => rotation(":focus"), "-45deg");
+  await press("ArrowUp", 2);
+  await is(at, "input Search settings");
+});
+await check("Settings have the shortcuts", async () => {
+  await p.keyboard.type("shortcuts");
+  await p.waitForTimeout(300);
+  await press("Enter");
+  await is(route, "/settings/shortcuts");
+  await is(() => count("[data-shortcut-row]"), (n) => n > 15);
+  await until("Escape", async () => !(await route()).startsWith("/settings"), 4);
+  await is(at, "write");
+});
+
+// Panels
+await check("Cmd+Shift+P lists what to open, without letters", async () => {
+  await press("Meta+Shift+P");
+  await is(at, "surfaces");
+  await is(() => count("[data-surface-list] kbd"), 0);
+  const now = () => p.locator("[data-surface-option=current]").innerText();
+  const first = await now();
+  await press("ArrowDown");
+  await is(now, (text) => text !== first);
+  await is(() => p.locator("[data-surface-list]").innerText(), (text) => /Incognito/i.test(text));
+  await press("Meta+Shift+P");
+  await is(() => count("[data-surface-list]"), 0);
+  await is(at, "write");
+});
+await check("Cmd+Shift+B shows the instructions of the project", async () => {
+  await press("Meta+Shift+B");
+  await is(() => p.getByText("Instructions", { exact: true }).count(), (n) => n > 0);
+  await press("Escape");
+  await is(at, "write");
+  await press("Meta+Shift+B").catch(() => {});
+  if (await p.getByText("Instructions", { exact: true }).count()) await press("Meta+Shift+B");
+  await box$().click();
+});
+await check("Cmd+Shift+. opens and closes the terminal, also as :", async () => {
+  await press("Meta+Shift+Period");
+  await is(() => count("[data-terminal-owner]"), (n) => n > 0);
+  await is(at, "terminal");
+  await press("Meta+Shift+Period");
+  await is(() => count("[data-terminal-owner]"), 0);
+  await is(at, "write");
+  await send({ key: ":", code: "Period", metaKey: true, shiftKey: true });
+  await is(() => count("[data-terminal-owner]"), (n) => n > 0);
+  await is(at, "terminal");
+  await send({ key: ":", code: "Period", metaKey: true, shiftKey: true });
+  await is(() => count("[data-terminal-owner]"), 0);
+});
+
+// Details
+await check("the picture keeps one size and leaves the message box alone", async () => {
+  await box$().click();
+  const picture = () =>
+    p.evaluate(() => {
+      const a = document.querySelector("img[data-easter-egg]")?.getBoundingClientRect();
+      const b = [...document.querySelectorAll("[data-chat-composer-main-surface]")].find((e) => e.checkVisibility()).getBoundingClientRect();
+      return a && [Math.round(a.width), Math.round(a.height), a.left >= b.right || a.top >= b.bottom || a.bottom <= b.top].join();
+    });
+  await send({ key: "ñ", code: "Semicolon", metaKey: true });
+  await p.waitForTimeout(600);
+  const size = await is(picture, (value) => value?.endsWith("true"));
+  await press("Alt+Space");
+  await is(route, (at) => at.startsWith("/draft/"));
+  await p.waitForTimeout(500);
+  await is(picture, size);
+  await send({ key: "ñ", code: "Semicolon", metaKey: true });
+  await is(() => count("img[data-easter-egg]"), 0);
+  await press("Control+Space");
+  await is(route, (at) => !at.startsWith("/draft/"));
+});
+await check("no names appear under the pointer", async () => {
+  await p.locator('[data-workspace-area="sidebar"]').locator("xpath=ancestor-or-self::*[@data-slot='sidebar']").first().locator("button:visible").last().hover();
+  await p.waitForTimeout(900);
+  await is(() => count("[role=tooltip], [data-slot=tooltip-popup]"), 0);
+  await p.mouse.move(800, 300);
+});
+await check("the sidebar offers no update", async () => {
+  await is(() => p.locator('[data-slot="sidebar"]').getByRole("button", { name: /update/i }).evaluateAll((all) => all.map((e) => e.getAttribute("aria-label") ?? e.textContent).join(" | ")), "");
+});
+
+await check("no errors in the page", async () => {
+  if (errors.length) throw new Error([...new Set(errors)].join(" | "));
+});
+console.log(passed + " ok, " + failures.length + " failed");
+await browser.close();
+process.exit(failures.length ? 1 : 0);

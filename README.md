@@ -58,11 +58,16 @@ After T3 Code updates, run `git pull && ./build.sh` again. The update button in 
 |---|---|
 | `patches/interface.patch` | The changes to T3 Code (web only) |
 | `settings/` | The shortcuts, settings and theme it is used with |
+| `tests/` | Tries the built interface in a hidden browser with a throwaway T3 Code. It uses no model |
 | `build.sh` | Downloads the T3 Code source for your version, applies the patch and builds |
 | `upstream.json` | The T3 Code version the patch was made for |
 | `watch.sh` | Reports when T3 Code publishes a new version |
 
 New upstream code never comes in on its own: it is reviewed first and then the patch is updated.
+
+## Trying a change
+
+`tests/run.sh <web folder> <T3 Code source with its dependencies>` presses every shortcut of the table once and says what broke. It needs Google Chrome. With `T3_SHOTS=<folder>` it keeps a picture of each failure. `T3_VERSION=<version> ./build.sh` builds for another T3 Code and runs it.
 
 ## Licences
 
