@@ -315,6 +315,9 @@ await check("Settings have the shortcuts", async () => {
 });
 
 // Panels
+await check("no buttons at the top right", async () => {
+  await is(() => count("[data-panel-layout-controls] button, [data-right-panel-toggle], [data-thread-panel-toggle]"), 0);
+});
 await check("Cmd+Shift+P lists what to open, without letters", async () => {
   await press("Meta+Shift+P");
   await is(at, "surfaces");

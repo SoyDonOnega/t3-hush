@@ -898,7 +898,7 @@ index 0ba1c7b0..bc8f2127 100644
    );
  }
 diff --git a/apps/web/src/components/ChatView.tsx b/apps/web/src/components/ChatView.tsx
-index b44df176..7ca522e1 100644
+index b44df176..bd422f32 100644
 --- a/apps/web/src/components/ChatView.tsx
 +++ b/apps/web/src/components/ChatView.tsx
 @@ -397,6 +397,7 @@ import {
@@ -934,7 +934,24 @@ index b44df176..7ca522e1 100644
    const turnDiffSummaries = useThreadCheckpointSummaries(routeThreadDetailRef);
    // The revert dialog reads only checkpoints, which keep their identity through tool updates.
    const checkpoints = serverProjection?.checkpoints;
-@@ -4410,7 +4412,7 @@ export default function ChatView(props: ChatViewProps) {
+@@ -4180,7 +4182,7 @@ export default function ChatView(props: ChatViewProps) {
+             {isElectron && rightPanelControlsAtRoot ? (
+               <span
+                 aria-hidden
+-                className="pointer-events-none fixed top-[var(--workspace-controls-top)] right-[var(--workspace-controls-right)] h-[var(--workspace-topbar-height)] w-28 [-webkit-app-region:no-drag]"
++                className="pointer-events-none fixed top-[var(--workspace-controls-top)] right-[var(--workspace-controls-right)] h-[var(--workspace-topbar-height)] w-10 [-webkit-app-region:no-drag]"
+               />
+             ) : null}
+             {!rightPanelControlsAtRoot && !rightPanelControlsInPanel ? panelLayoutControls : null}
+@@ -4198,7 +4200,6 @@ export default function ChatView(props: ChatViewProps) {
+               activeProject={activeProject ?? null}
+               parentThreadLink={headerParentThreadLink}
+               onOpenThread={onOpenRelatedThreadStable}
+-              rightPanelOpen={inlineRightPanelOwnsTitleBar}
+               // A pop-out is pinned to its thread, so its project is a label there.
+               {...(poppedOut ? {} : { onNewThreadInProject: handleNewThreadInActiveProjectStable })}
+               {...(activeDraftLogicalProjectKey
+@@ -4410,7 +4411,7 @@ export default function ChatView(props: ChatViewProps) {
                    className="group/composer-stack pointer-events-auto relative z-10 mx-auto w-full max-w-(--chat-content-max-width)"
                  >
                    {isDraftHeroState ? (
@@ -943,7 +960,7 @@ index b44df176..7ca522e1 100644
                        <div
                          // The dictation level pill floats in the same spot, so the headline steps up for it.
                          className="pb-4 group-has-data-[composer-shoulder-tab]/composer-stack:pb-0 group-has-data-[chat-composer-dictation-pill]/composer-stack:pb-14"
-@@ -4439,8 +4441,9 @@ export default function ChatView(props: ChatViewProps) {
+@@ -4439,8 +4440,9 @@ export default function ChatView(props: ChatViewProps) {
                    >
                      <ChildThreadApprovals threadRef={activeThreadRef} />
                      <div className="relative">
@@ -954,7 +971,7 @@ index b44df176..7ca522e1 100644
                            inert={queuedRunEdit.isSaving}
                            aria-busy={queuedRunEdit.isSaving}
                          >
-@@ -4587,9 +4590,8 @@ export default function ChatView(props: ChatViewProps) {
+@@ -4587,9 +4589,8 @@ export default function ChatView(props: ChatViewProps) {
                                    (activeThreadShell ?? activeThread)?.pullRequests
                                  }
                                  onComposerOverlayHeightChange={publishComposerOverlayHeightStable}
@@ -966,7 +983,7 @@ index b44df176..7ca522e1 100644
                                  promptRef={promptRef}
                                  composerImagesRef={composerImagesRef}
                                  composerFilesRef={composerFilesRef}
-@@ -4649,7 +4651,8 @@ export default function ChatView(props: ChatViewProps) {
+@@ -4649,7 +4650,8 @@ export default function ChatView(props: ChatViewProps) {
                              className="relative z-0"
                            >
                              {showComposerContextStrip && (
@@ -1052,7 +1069,7 @@ index 00000000..2d827d72
 +  };
 +}
 diff --git a/apps/web/src/components/RightPanelTabs.tsx b/apps/web/src/components/RightPanelTabs.tsx
-index a30422e3..48c9bdd1 100644
+index a30422e3..b870c628 100644
 --- a/apps/web/src/components/RightPanelTabs.tsx
 +++ b/apps/web/src/components/RightPanelTabs.tsx
 @@ -25,6 +25,7 @@ import type {
@@ -1298,6 +1315,15 @@ index a30422e3..48c9bdd1 100644
      {
        label: msg("Terminal"),
        icon: TerminalSquare,
+@@ -1744,7 +1732,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
+       <div
+         className={cn(
+           "flex h-[var(--workspace-topbar-height)] min-h-[var(--workspace-topbar-height)] shrink-0 items-center gap-1 pl-2",
+-          props.mode === "inline" && !props.layoutControls ? "pr-28" : "pr-3",
++          props.mode === "inline" && !props.layoutControls ? "pr-12" : "pr-3",
+           ownsDesktopTitleBar && "drag-region",
+           ownsDesktopTitleBar && "wco:pr-(--workspace-native-controls-inset)",
+           props.mode === "inline" && props.maximized && COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS,
 @@ -1858,46 +1846,6 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
                    >
                      {addSurfaceActions.map((action) => {
@@ -1345,6 +1371,15 @@ index a30422e3..48c9bdd1 100644
                        return (
                          <SurfaceMenuItem
                            key={action.label}
+@@ -1973,7 +1921,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
+         {ownsDesktopTitleBar ? (
+           <span
+             aria-hidden
+-            className="pointer-events-none fixed top-[var(--workspace-controls-top)] right-[var(--workspace-controls-right)] h-[var(--workspace-topbar-height)] w-28 [-webkit-app-region:no-drag]"
++            className="pointer-events-none fixed top-[var(--workspace-controls-top)] right-[var(--workspace-controls-right)] h-[var(--workspace-topbar-height)] w-10 [-webkit-app-region:no-drag]"
+           />
+         ) : null}
+       </div>
 diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
 index 00df0acc..a10e3136 100644
 --- a/apps/web/src/components/Sidebar.tsx
@@ -1762,8 +1797,20 @@ index 48e85614..57aeb5d2 100644
                  {keys.length > 0 ? (
                    <Button
                      type="button"
+diff --git a/apps/web/src/components/chat/ChatHeader.browser.test.tsx b/apps/web/src/components/chat/ChatHeader.browser.test.tsx
+index 5d45d882..ec2c9579 100644
+--- a/apps/web/src/components/chat/ChatHeader.browser.test.tsx
++++ b/apps/web/src/components/chat/ChatHeader.browser.test.tsx
+@@ -35,7 +35,6 @@ function header(title: string) {
+         activeProject={null}
+         parentThreadLink={null}
+         onOpenThread={() => {}}
+-        rightPanelOpen={false}
+         onNewThreadInProject={() => {}}
+       />
+       <div tabIndex={0}>Outside rename</div>
 diff --git a/apps/web/src/components/chat/ChatHeader.tsx b/apps/web/src/components/chat/ChatHeader.tsx
-index 80eb2b4a..fba52dc8 100644
+index 80eb2b4a..5bd3da71 100644
 --- a/apps/web/src/components/chat/ChatHeader.tsx
 +++ b/apps/web/src/components/chat/ChatHeader.tsx
 @@ -20,6 +20,7 @@ import { ChevronDownIcon } from "lucide-react";
@@ -1786,7 +1833,31 @@ index 80eb2b4a..fba52dc8 100644
  import { primaryServerKeybindingsAtom } from "../../state/server";
  import { useAtomValue } from "@effect/atom-react";
  import { useOrchestrationCommand } from "../../state/use-orchestration-command";
-@@ -223,7 +229,7 @@ export const ChatHeader = memo(function ChatHeader({
+@@ -49,7 +55,6 @@ import {
+   WorkspaceBreadcrumbText,
+ } from "../WorkspaceBreadcrumb";
+ import { observeResize } from "~/lib/observeResize";
+-import { cn } from "~/lib/utils";
+ import { textDirection } from "~/textDirection";
+ import { useClientSettings } from "../../hooks/useSettings";
+ import { GuestShareIndicator } from "./GuestShareControls";
+@@ -64,7 +69,6 @@ interface ChatHeaderProps {
+   activeProject: EnvironmentProject | null;
+   parentThreadLink: { threadId: ThreadId; title: string } | null;
+   onOpenThread: (threadId: ThreadId) => void;
+-  rightPanelOpen: boolean;
+   /** Omitted where the project is a plain label: a thread pop-out starts no threads. */
+   onNewThreadInProject?: (() => void) | undefined;
+   onOpenProjectSettings?: (() => void) | undefined;
+@@ -90,7 +94,6 @@ export const ChatHeader = memo(function ChatHeader({
+   activeProject,
+   parentThreadLink,
+   onOpenThread,
+-  rightPanelOpen,
+   onNewThreadInProject,
+   onOpenProjectSettings,
+   onFindInThread,
+@@ -223,7 +226,7 @@ export const ChatHeader = memo(function ChatHeader({
        }
      });
    };
@@ -1795,7 +1866,7 @@ index 80eb2b4a..fba52dc8 100644
      threadRef: isServerThread ? activeThreadRef : null,
      projectCwd: activeProjectCwd,
      onStartRename: startRename,
-@@ -231,6 +237,50 @@ export const ChatHeader = memo(function ChatHeader({
+@@ -231,6 +234,50 @@ export const ChatHeader = memo(function ChatHeader({
      canShareWithGuest,
      shortcutLabel: (command) => shortcutLabelForCommand(keybindings, command),
    });
@@ -1846,6 +1917,18 @@ index 80eb2b4a..fba52dc8 100644
    const openMenuFromTitle = (event: ReactMouseEvent<HTMLButtonElement>) => {
      if (isTrailingDoubleClick(event.detail)) return;
      const rect = event.currentTarget.getBoundingClientRect();
+@@ -294,10 +341,7 @@ export const ChatHeader = memo(function ChatHeader({
+   return (
+     <div
+       ref={breadcrumbContainerRef}
+-      className={cn(
+-        "flex min-w-0 flex-1 items-center gap-2 sm:gap-3",
+-        rightPanelOpen ? "pr-10" : "pr-24",
+-      )}
++      className="flex min-w-0 flex-1 items-center gap-2 pr-3 sm:gap-3"
+       onContextMenu={handleHeaderContextMenu}
+     >
+       <WorkspaceBreadcrumb
 diff --git a/apps/web/src/components/chat/ComposerControlsBar.tsx b/apps/web/src/components/chat/ComposerControlsBar.tsx
 index a155da88..e3043092 100644
 --- a/apps/web/src/components/chat/ComposerControlsBar.tsx
@@ -7052,10 +7135,22 @@ index 67b11e60..6209e5fe 100644
      unsnoozeThread,
      pinThread,
 diff --git a/apps/web/src/index.css b/apps/web/src/index.css
-index ae43e5fc..87fb087a 100644
+index ae43e5fc..10608162 100644
 --- a/apps/web/src/index.css
 +++ b/apps/web/src/index.css
-@@ -2376,6 +2376,16 @@ code {
+@@ -1618,6 +1618,11 @@ html[data-theme-id] [data-chat-header] [data-toolbar-control] {
+    the panel opens. They only take the themed foreground; hover and pressed
+    keep the base ghost accent. The tooltip trigger's data-slot wins over the
+    toggle's when the trigger renders the toggle, so match both. */
++/* t3-extras: the three panels open with their shortcuts, so their buttons are not shown. */
++[data-panel-layout-controls] {
++  display: none;
++}
++
+ html[data-theme-id] [data-panel-layout-controls] [data-slot="toggle"],
+ html[data-theme-id] [data-panel-layout-controls] [data-slot="tooltip-trigger"],
+ html[data-theme-id] [data-workspace-titlebar-controls] [data-slot="toggle"],
+@@ -2376,6 +2381,16 @@ code {
    color: var(--contrast-message-foreground);
  }
  
@@ -7072,7 +7167,7 @@ index ae43e5fc..87fb087a 100644
  .chat-markdown strong {
    font-weight: 700;
  }
-@@ -2916,3 +2926,375 @@ code {
+@@ -2916,3 +2931,375 @@ code {
  .messages-timeline-scroll:focus-visible {
    outline: none;
  }
