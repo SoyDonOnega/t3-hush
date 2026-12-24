@@ -50,13 +50,15 @@ gh api repos/SoyDonOnega/t3-adhd-approach/contents/install.sh -H "Accept: applic
 
 It downloads the interface already built for your version of T3 Code, keeps a copy of your shortcuts and settings and puts these. Then open T3 Code, choose **View → Use Custom Frontend…**, paste the folder it gives you and choose **Trust and Use**.
 
+After that it keeps itself up to date: a small macOS task looks once a day, and when T3 Code changes version, and replaces only the interface, never your shortcuts or settings. If there is no interface for a new T3 Code yet, it tells you once.
+
 It does not change your threads, projects, accounts, model or permissions. If there is no interface for your version yet, it changes nothing.
 
 | Command | What it does |
 |---|---|
-| `~/.t3/frontends/adhd-approach/install.sh` | Updates the interface. Run it after T3 Code updates |
+| `~/.t3/frontends/adhd-approach/install.sh` | Updates the interface now |
 | `~/.t3/frontends/adhd-approach/install.sh --settings` | Also puts the shortcuts and settings again |
-| `~/.t3/frontends/adhd-approach/install.sh --undo` | Gives you back what you had. Then choose **View → Restore Bundled Frontend** |
+| `~/.t3/frontends/adhd-approach/install.sh --undo` | Takes the task out and gives you back what you had. Then choose **View → Restore Bundled Frontend** |
 
 The update button in the sidebar is hidden, because a new version can stop fitting this interface: T3 Code still updates from **Settings → About**.
 
