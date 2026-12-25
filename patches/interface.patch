@@ -1,10 +1,3 @@
-diff --git a/apps/web/failures.txt b/apps/web/failures.txt
-new file mode 100644
-index 00000000..7b8e2881
---- /dev/null
-+++ b/apps/web/failures.txt
-@@ -0,0 +1 @@
-+FAIL the update button waits for this interface: page.waitForSelector: Timeout 20000ms exceeded.
 diff --git a/apps/web/index.html b/apps/web/index.html
 index 2326e0f1..03f4791b 100644
 --- a/apps/web/index.html
@@ -32927,10 +32920,10 @@ index ed3a4eb7..11906c44 100644
                isFileDragOver && "ring-1 ring-inset ring-primary/70",
 diff --git a/apps/web/src/components/sidebar/SidebarUsageLimits.tsx b/apps/web/src/components/sidebar/SidebarUsageLimits.tsx
 new file mode 100644
-index 00000000..5ef439b3
+index 00000000..f5da6756
 --- /dev/null
 +++ b/apps/web/src/components/sidebar/SidebarUsageLimits.tsx
-@@ -0,0 +1,152 @@
+@@ -0,0 +1,141 @@
 +import { useAtomValue } from "@effect/atom-react";
 +import { refreshUsageLimits } from "@t3tools/client-runtime/state/usage";
 +import {
@@ -32958,7 +32951,7 @@ index 00000000..5ef439b3
 +import { useThreadUsageModel } from "./threadUsageModel";
 +import { UsageLimitsDialog } from "./UsageLimitsDialog";
 +import { registerUsageLimitsToggle } from "./usageLimitsToggle";
-+import { agentName, modelWindows, tightestPercent } from "./usageLimitsView";
++import { agentName, modelWindows, weeklyWindow } from "./usageLimitsView";
 +
 +function useLimitPools(now: number) {
 +  const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
@@ -32998,7 +32991,7 @@ index 00000000..5ef439b3
 +  }, [connectedKey]);
 +}
 +
-+/** What is left for the model of the open thread; ⌘U or a click shows every agent and model. */
++/** What is left of the week for the model of the open thread; ⌘U or a click shows every agent and model. */
 +export function SidebarUsageLimits() {
 +  const gt = useGT();
 +  const navigate = useNavigate();
@@ -33014,15 +33007,13 @@ index 00000000..5ef439b3
 +  useEffect(() => registerUsageLimitsToggle(() => toggle()), []);
 +
 +  const driver = thread?.driver ?? pools[0]?.driver;
-+  const windows = modelWindows(
-+    pools.find((pool) => pool.driver === driver)?.windows ?? [],
-+    thread?.model ?? null,
++  const week = weeklyWindow(
++    modelWindows(
++      pools.find((pool) => pool.driver === driver)?.windows ?? [],
++      thread?.model ?? null,
++    ),
 +  );
-+  const left = tightestPercent(windows);
-+  // Two bars at most, always with the limit that runs out first.
-+  const bars = windows
-+    .toSorted((one, other) => one.remainingPercent - other.remainingPercent)
-+    .slice(0, 2);
++  const left = week === null ? null : Math.min(100, week.remainingPercent);
 +  const percent = left === null ? null : usageLimitDisplayPercent(left, showUsed);
 +
 +  return (
@@ -33051,17 +33042,8 @@ index 00000000..5ef439b3
 +              className="size-3.5 shrink-0"
 +              iconClassName="size-3.5"
 +            />
-+            <span className="flex min-w-0 flex-1 flex-col gap-0.75">
-+              {windows
-+                .filter((window) => bars.includes(window))
-+                .map((window) => (
-+                  <LimitLine
-+                    key={window.id}
-+                    left={window.remainingPercent}
-+                    showUsed={showUsed}
-+                    className="h-[3px]"
-+                  />
-+                ))}
++            <span className="min-w-0 flex-1">
++              <LimitLine left={left} showUsed={showUsed} className="h-[3px]" />
 +            </span>
 +            <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{percent}%</span>
 +          </span>
@@ -33524,10 +33506,10 @@ index 00000000..a77e4822
 +}
 diff --git a/apps/web/src/components/sidebar/usageLimitsView.ts b/apps/web/src/components/sidebar/usageLimitsView.ts
 new file mode 100644
-index 00000000..6f565155
+index 00000000..ddd41f41
 --- /dev/null
 +++ b/apps/web/src/components/sidebar/usageLimitsView.ts
-@@ -0,0 +1,48 @@
+@@ -0,0 +1,58 @@
 +import type { ProviderDriverKind, ServerProvider, ServerProviderModel } from "@t3tools/contracts";
 +import { type LimitPoolWindow, windowLimitsModel } from "@t3tools/shared/usageLimits";
 +
@@ -33554,6 +33536,16 @@ index 00000000..6f565155
 +export function modelWindows(windows: readonly LimitPoolWindow[], model: string | null) {
 +  const own = windows.filter((window) => limitsModel(window, model));
 +  return own.length > 0 || model !== null ? own : windows;
++}
++
++/** The one limit the sidebar shows: the weekly one, or what there is for an agent without it. */
++export function weeklyWindow(windows: readonly LimitPoolWindow[]): LimitPoolWindow | null {
++  const weekly = windows.filter((window) => window.kind === "weekly");
++  return (
++    (weekly.length > 0 ? weekly : windows).toSorted(
++      (one, other) => one.remainingPercent - other.remainingPercent,
++    )[0] ?? null
++  );
 +}
 +
 +/** What is left of the limit that runs out first, which is what stops the model. */
