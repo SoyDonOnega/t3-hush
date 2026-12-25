@@ -91,7 +91,7 @@ index dac9676c..4318c399 100644
              {/* The emptied strip still moves the window, as the titlebar it replaces does. */}
              <div
 diff --git a/apps/web/src/components/AppSidebarLayout.tsx b/apps/web/src/components/AppSidebarLayout.tsx
-index a1431069..359ac3a1 100644
+index a1431069..3cc2a5d1 100644
 --- a/apps/web/src/components/AppSidebarLayout.tsx
 +++ b/apps/web/src/components/AppSidebarLayout.tsx
 @@ -1,8 +1,14 @@
@@ -252,7 +252,7 @@ index a1431069..359ac3a1 100644
  /** Keyboard and menu commands that live as long as the app shell. */
  function registerAppShellCommands(router: AnyRouter, shellElement: Element): () => void {
    // The provider mirrors the visibility it renders onto its wrapper, so the
-@@ -308,34 +356,353 @@ function registerAppShellCommands(router: AnyRouter, shellElement: Element): ()
+@@ -308,34 +356,361 @@ function registerAppShellCommands(router: AnyRouter, shellElement: Element): ()
      registerNavigationHistoryCommands(router),
      registerWorkspaceFocusCommands(router),
      registerPullRequestsEscapeCommand(router),
@@ -605,6 +605,14 @@ index a1431069..359ac3a1 100644
 +      closeAfterSelection();
 +      return true;
 +    };
++    // With no threads there is no row to focus, so the focus never left the message box.
++    const closeEmptyList = () => {
++      if (!openedForSelectionRef.current || document.activeElement !== findMessageBox())
++        return false;
++      endThreadSelection();
++      closeAfterSelection();
++      return true;
++    };
 +    const onPointerDown = (event: PointerEvent) => {
 +      endThreadSelection();
 +      if (
@@ -617,7 +625,7 @@ index a1431069..359ac3a1 100644
      const onKeyDown = (event: KeyboardEvent) => {
        if (event.defaultPrevented) return;
        if (
-@@ -344,6 +711,170 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
+@@ -344,6 +719,171 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
        ) {
          return;
        }
@@ -756,7 +764,8 @@ index a1431069..359ac3a1 100644
 +      ) {
 +        event.preventDefault();
 +        event.stopPropagation();
-+        if (!event.repeat && !cancelSelection()) focusSidebarThread(openForSelection);
++        if (!event.repeat && !cancelSelection() && !closeEmptyList())
++          focusSidebarThread(openForSelection);
 +        return;
 +      }
 +      if (
@@ -788,7 +797,7 @@ index a1431069..359ac3a1 100644
        if (
          isRichTextBoldShortcut(event, window.getSelection()) &&
          event.target instanceof HTMLElement &&
-@@ -367,18 +898,55 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
+@@ -367,18 +907,59 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
  
        event.preventDefault();
        event.stopPropagation();
@@ -801,7 +810,7 @@ index a1431069..359ac3a1 100644
 +    const onUnusedTab = (event: KeyboardEvent) => {
 +      if (
 +        event.defaultPrevented ||
-+        event.key !== "Tab" ||
++        (event.key !== "Tab" && event.key !== "Escape") ||
 +        event.altKey ||
 +        event.ctrlKey ||
 +        event.metaKey ||
@@ -815,8 +824,12 @@ index a1431069..359ac3a1 100644
 +      ) {
 +        return;
 +      }
++      if (event.key === "Escape") {
++        if (!event.repeat && closeEmptyList()) event.preventDefault();
++        return;
++      }
 +      event.preventDefault();
-+      if (!event.repeat) focusSidebarThread(openForSelection);
++      if (!event.repeat && !closeEmptyList()) focusSidebarThread(openForSelection);
 +    };
 +
 +    // Any other thread or page that opens also ends the choice.
@@ -845,7 +858,7 @@ index a1431069..359ac3a1 100644
  
    // The control lives as long as the shell, so it carries the shell's commands. Created
    // once so re-renders never re-register them.
-@@ -395,28 +963,7 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
+@@ -395,28 +976,7 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
          mobileSidebarSheetMounted && "hidden",
        )}
        data-sidebar-control=""
@@ -875,7 +888,7 @@ index a1431069..359ac3a1 100644
    );
  }
  
-@@ -485,7 +1032,7 @@ export function AppSidebarLayout({
+@@ -485,7 +1045,7 @@ export function AppSidebarLayout({
        >
          {showSidebar ? (
            <>

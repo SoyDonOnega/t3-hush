@@ -391,6 +391,32 @@ await check("the sidebar offers no update", async () => {
   await is(() => p.locator('[data-slot="sidebar"]').getByRole("button", { name: /update/i }).evaluateAll((all) => all.map((e) => e.getAttribute("aria-label") ?? e.textContent).join(" | ")), "");
 });
 
+await check("with no threads, Tab opens the hidden sidebar and Tab or Esc closes it", async () => {
+  await open("Hilo Uno");
+  const all = await threads();
+  for (let left = all; left > 0; left--) {
+    await p.locator("[data-thread-item] [data-sidebar-row]:visible").first().click();
+    await box$().click();
+    await press("Control+Space");
+    await is(threads, left - 1);
+  }
+  await press("Meta+Shift+L");
+  await is(sidebarOpen, false);
+  await box$().click();
+  for (const key of ["Tab", "Escape", "Alt+Tab"]) {
+    await press(key === "Alt+Tab" ? key : "Tab");
+    await is(sidebarOpen, true);
+    await p.waitForTimeout(300);
+    await press(key);
+    await is(sidebarOpen, false);
+    await is(at, "write");
+  }
+  await press("Meta+Shift+L");
+  await is(sidebarOpen, true);
+  await press("Control+Z", all);
+  await is(threads, all);
+});
+
 await check("no errors in the page", async () => {
   if (errors.length) throw new Error([...new Set(errors)].join(" | "));
 });
