@@ -491,6 +491,20 @@ await check("with no threads, Tab opens the hidden sidebar and Tab or Esc closes
   await is(threads, all);
 });
 
+await check("our logo shows while the interface loads", async () => {
+  const loading = await browser.newPage();
+  // Without its scripts the page stays on that first screen.
+  await loading.route("**/*.js", (route) => route.abort());
+  await loading.goto(origin, { waitUntil: "domcontentloaded" });
+  const logo = await loading.evaluate(() => {
+    const e = document.querySelector("#boot-shell-logo");
+    return e.tagName + " " + (e.getBoundingClientRect().width > 40);
+  });
+  await loading.screenshot({ path: box + "/shots/loading.png" });
+  await loading.close();
+  if (logo !== "svg true") throw new Error(logo);
+});
+
 await check("no errors in the page", async () => {
   if (errors.length) throw new Error([...new Set(errors)].join(" | "));
 });
