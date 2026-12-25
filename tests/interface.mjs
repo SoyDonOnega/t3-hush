@@ -465,6 +465,50 @@ await check("the conversation never gets a frame around it", async () => {
   });
   if (/solid/.test(frame)) throw new Error(frame);
 });
+await check("the update button waits for this interface", async () => {
+  const page = await browser.newPage();
+  let published = false;
+  let told = false;
+  await page.route("https://api.github.com/**", (route) =>
+    route.fulfill({ json: { assets: published ? [{ name: "for-t3-code-99.0.0.interface" }] : [] }, headers: { "access-control-allow-origin": "*" } }));
+  // Only the part that listens for new versions of T3 Code gets one; the rest goes on as in a browser.
+  await page.route(origin + "/assets/*.js", (route) => {
+    const name = path.join(web, new URL(route.request().url()).pathname);
+    let body = fs.readFileSync(name, "utf8");
+    const end = body.indexOf("desktop:update-state");
+    const start = body.lastIndexOf("window.desktopBridge}", end);
+    if (end > 0 && start > 0) {
+      told = true;
+      body = body.slice(0, start) + "window.newVersion}" + body.slice(start + "window.desktopBridge}".length);
+    }
+    return route.fulfill({ body, contentType: TYPES.js });
+  });
+  await page.addInitScript(() => {
+    const state = { enabled: true, status: "available", channel: "latest", currentVersion: "0.1.0", hostArch: "arm64", appArch: "arm64", runningUnderArm64Translation: false, availableVersion: "99.0.0", downloadedVersion: null, releaseNotes: [], omittedReleaseCount: 0, downloadPercent: null, checkedAt: null, message: null, errorContext: null, canRetry: false };
+    window.newVersion = { getUpdateState: async () => state, onUpdateState: () => () => {} };
+  });
+  const button = () => page.locator("[data-sidebar-update]").count();
+  try {
+    const asked = page.waitForRequest("https://api.github.com/**", { timeout: 20000 });
+    asked.catch(() => {});
+    await page.goto(origin);
+    await page.waitForSelector("[data-thread-item]", { timeout: 20000 });
+    if (!told) return console.log("could not try the update button");
+    await asked;
+    await page.waitForTimeout(500);
+    await is(button, 0);
+    published = true;
+    await page.reload();
+    await is(button, 1, 20000);
+    await page.screenshot({ path: box + "/shots/update.png" });
+  } catch (error) {
+    await page.screenshot({ path: box + "/shots/update-failed.png" });
+    throw error;
+  } finally {
+    await page.close();
+  }
+});
+
 await check("with no threads, Tab opens the hidden sidebar and Tab or Esc closes it", async () => {
   await open("Hilo Uno");
   const all = await threads();
