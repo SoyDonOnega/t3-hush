@@ -106,7 +106,7 @@ The installer keeps a copy of your shortcuts and settings before it puts these. 
 
 It keeps itself up to date: a small macOS task looks once a day, and when T3 Code changes version, and replaces the interface and this installer, never your shortcuts or settings. It waits until T3 Code is closed, unless T3 Code itself has changed. If there is no interface for a new T3 Code yet, it tells you once. To decide each update yourself, install it with `bash -s -- --manual` in place of `bash`.
 
-The update button in the sidebar is hidden, because a new version can stop fitting this interface. T3 Code still updates from **Settings → About**, and the providers and servers from **Settings → Providers** and **Environments**.
+T3 Code updates itself as always. Its button in the sidebar shows only once the interface for the new version is out, so use that one: press it and the interface follows by itself. **Settings → About** offers the update sooner, before the interface may be ready. Providers and servers update from **Settings → Providers** and **Environments**.
 
 ### Later on
 
@@ -128,11 +128,12 @@ With Git, Node.js and Python 3, clone the repository and run `./build.sh`. The r
 | `tests/` | Tries the built interface in a hidden browser with a throwaway T3 Code. It uses no model |
 | `install.sh` | Installs the interface already built, updates it or takes it out |
 | `release.sh` | Publishes what `install.sh` downloads |
+| `.github/workflows/build.yml` | Builds, tries and publishes it for each new T3 Code |
 | `build.sh` | Downloads the T3 Code source for your version, applies the patch and builds |
 | `upstream.json` | The version of this interface and the T3 Code version the patch was made for |
 | `docs/` | The logo, the pictures and the video |
 
-New upstream code never comes in on its own: it is reviewed first and then the patch is updated.
+GitHub looks for a new stable T3 Code every three hours, applies the patch to it, builds it and runs the tests. If everything passes, it is published by itself, with nobody looking at it first. If something fails, nothing is published and the button waits until the patch is adapted. The [builds](https://github.com/SoyDonOnega/t3-hush/actions/workflows/build.yml) are public.
 
 ## Tests
 
