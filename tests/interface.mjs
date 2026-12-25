@@ -241,6 +241,20 @@ await check("Ctrl+Option+Space opens the snooze menu", async () => {
   await box$().click();
 });
 
+await check("the search of the threads shows only while it is used", async () => {
+  const search = p.locator('[data-workspace-area="sidebar"] input[type=search]');
+  const shown = () => search.evaluate((e) => getComputedStyle(e.parentElement.closest("div.flex-1")).opacity + (e.placeholder ?? ""));
+  await is(shown, "0");
+  await press("Meta+E");
+  await is(at, "search");
+  await is(shown, "1");
+  await p.keyboard.type("Hilo");
+  await p.screenshot({ path: box + "/shots/search.png" });
+  await press("Escape");
+  await is(at, "write");
+  await is(shown, "0");
+});
+
 // The message box
 await check("the message box is bare: no hint, microphone or send button", async () => {
   await is(at, "write");
@@ -435,6 +449,21 @@ await check("the sidebar offers no update", async () => {
   await is(() => p.locator('[data-slot="sidebar"]').getByRole("button", { name: /update/i }).evaluateAll((all) => all.map((e) => e.getAttribute("aria-label") ?? e.textContent).join(" | ")), "");
 });
 
+await check("the conversation never gets a frame around it", async () => {
+  const frame = await p.evaluate(() => {
+    const area = document.querySelector('[data-workspace-area="conversation"]');
+    const before = document.activeElement;
+    return [area, area.querySelector(".messages-timeline-scroll")].filter(Boolean).map((e) => {
+      e.setAttribute("data-workspace-keyboard-focus", "");
+      e.focus();
+      const styles = [e, area].map((x) => getComputedStyle(x).outlineStyle).join();
+      e.removeAttribute("data-workspace-keyboard-focus");
+      before.focus();
+      return styles;
+    }).join();
+  });
+  if (/solid/.test(frame)) throw new Error(frame);
+});
 await check("with no threads, Tab opens the hidden sidebar and Tab or Esc closes it", async () => {
   await open("Hilo Uno");
   const all = await threads();

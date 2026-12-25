@@ -5492,7 +5492,7 @@ index e58dc1f0..b73d8a3f 100644
    "/settings/connections",
    // Access picks its environment on the page itself.
 diff --git a/apps/web/src/components/settings/SettingsSidebarNav.tsx b/apps/web/src/components/settings/SettingsSidebarNav.tsx
-index 32158cb5..c150ca0c 100644
+index 32158cb5..f5b95866 100644
 --- a/apps/web/src/components/settings/SettingsSidebarNav.tsx
 +++ b/apps/web/src/components/settings/SettingsSidebarNav.tsx
 @@ -1,4 +1,5 @@
@@ -5613,7 +5613,27 @@ index 32158cb5..c150ca0c 100644
      if (results.length === 0) return;
      if (event.key === "ArrowDown") {
        event.preventDefault();
-@@ -369,23 +393,6 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
+@@ -342,7 +366,10 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
+                 !compactSearchOpen && "max-md:hidden",
+               )}
+             >
+-              <SearchIcon className="size-4 shrink-0 text-sidebar-muted-foreground/80" />
++              {/* t3-extras: nothing to see until something is written. */}
++              {query !== "" ? (
++                <SearchIcon className="size-4 shrink-0 text-sidebar-muted-foreground/80" />
++              ) : null}
+               {/* Native search inputs clear on Escape even during IME composition. */}
+               <SidebarInput
+                 ref={searchInputRef}
+@@ -356,7 +383,6 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
+                 }}
+                 onKeyDown={handleSearchKeyDown}
+                 onFocus={() => setCompactSearchOpen(true)}
+-                placeholder={gt`Search`}
+                 aria-label={gt`Search settings`}
+                 role="combobox"
+                 aria-autocomplete="list"
+@@ -369,23 +395,6 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                  }
                  className="min-w-0 flex-1"
                />
@@ -5637,7 +5657,7 @@ index 32158cb5..c150ca0c 100644
              </div>
              {isSearching && results.length === 0 ? (
                <p
-@@ -531,26 +538,31 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
+@@ -531,26 +540,31 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                              const Icon = SETTINGS_SECTION_ICONS[to];
                              const isActive = activePath === to || activePath.startsWith(`${to}/`);
                              return (
@@ -5688,7 +5708,7 @@ index 32158cb5..c150ca0c 100644
                              );
                            })}
                          </SidebarMenu>
-@@ -563,14 +575,6 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
+@@ -563,14 +577,6 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
            </div>
          </SidebarGroup>
        </SidebarContent>
@@ -6322,7 +6342,7 @@ index 3eedd6dc..ba680deb 100644
                dir={textDirection(group.name)}
              />
 diff --git a/apps/web/src/components/sidebar/SidebarThreadHeader.tsx b/apps/web/src/components/sidebar/SidebarThreadHeader.tsx
-index 675cef46..8dc66542 100644
+index 675cef46..4e930dc2 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadHeader.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadHeader.tsx
 @@ -1,9 +1,8 @@
@@ -6360,7 +6380,7 @@ index 675cef46..8dc66542 100644
    searchInputRef,
    searchQuery,
    onSearchQueryChange,
-@@ -56,13 +45,10 @@ export function SidebarThreadHeader({
+@@ -56,13 +45,16 @@ export function SidebarThreadHeader({
    // Shrinking results can remove the active option; never leave aria-activedescendant pointing at it.
    const activeResultExists =
      activeSearchResultIndex >= 0 && activeSearchResultIndex < searchResultCount;
@@ -6371,11 +6391,25 @@ index 675cef46..8dc66542 100644
    return (
      <div className="isolate flex items-center gap-1">
 -      <div className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-sm font-medium text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-within:bg-sidebar-row-hover focus-within:text-sidebar-foreground focus-within:ring-1 focus-within:ring-inset focus-within:ring-ring/70">
-+      <div className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-sm font-medium text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-within:bg-sidebar-row-hover focus-within:text-sidebar-foreground">
++      {/* t3-extras: the search shows only while it is in use; its key and the arrows still reach it. */}
++      <div
++        className={cn(
++          "flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-sm font-medium text-sidebar-muted-foreground focus-within:bg-sidebar-row-hover focus-within:text-sidebar-foreground",
++          !isSearching && "opacity-0 focus-within:opacity-100",
++        )}
++      >
          <SearchIcon className="size-4 shrink-0 text-(--sidebar-icon-color)" />
          <SidebarInput
            ref={searchInputRef}
-@@ -102,30 +88,7 @@ export function SidebarThreadHeader({
+@@ -73,7 +65,6 @@ export function SidebarThreadHeader({
+           onChange={(event) => onSearchQueryChange(event.currentTarget.value)}
+           onFocus={onSearchFocus}
+           onKeyDown={onSearchKeyDown}
+-          placeholder={gt({ context: "search field placeholder" })`Search`}
+           aria-label={gt`Search threads`}
+           role="combobox"
+           aria-autocomplete="list"
+@@ -102,30 +93,7 @@ export function SidebarThreadHeader({
            </Button>
          ) : null}
        </div>
@@ -7302,7 +7336,7 @@ index 67b11e60..6209e5fe 100644
      unsnoozeThread,
      pinThread,
 diff --git a/apps/web/src/index.css b/apps/web/src/index.css
-index ae43e5fc..34a3535b 100644
+index ae43e5fc..bca9f96b 100644
 --- a/apps/web/src/index.css
 +++ b/apps/web/src/index.css
 @@ -1618,6 +1618,11 @@ html[data-theme-id] [data-chat-header] [data-toolbar-control] {
@@ -7334,7 +7368,21 @@ index ae43e5fc..34a3535b 100644
  .chat-markdown strong {
    font-weight: 700;
  }
-@@ -2916,3 +2931,375 @@ code {
+@@ -2905,14 +2920,383 @@ code {
+ [data-workspace-area]:focus-visible {
+   outline: none;
+ }
+-[data-workspace-keyboard-focus]:focus,
+-[data-workspace-area="conversation"]:has(
+-  .messages-timeline-scroll[data-workspace-keyboard-focus]:focus
+-) {
+-  outline: 2px solid var(--contrast-ring);
+-  outline-offset: -2px;
++/* t3-extras: no frame around a whole area; what is typed goes to the message box anyway. */
++[data-workspace-keyboard-focus]:focus {
++  outline: none;
+ }
+ 
  .messages-timeline-scroll:focus-visible {
    outline: none;
  }
