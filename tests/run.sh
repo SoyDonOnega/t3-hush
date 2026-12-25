@@ -38,7 +38,8 @@ for p in casa taller; do
   git -C "$BOX/$p" -c user.name=test -c user.email=test@example.com commit -qm start
 done
 t3 serve --port "$port" --host 127.0.0.1 --no-browser "$BOX/casa" > "$BOX/server.log" 2>&1 &
-for _ in $(seq 60); do curl -fs -o /dev/null "http://127.0.0.1:$port/" && break; sleep 0.5; done
+# The first start downloads its runtime, which can take a while.
+for _ in $(seq 240); do curl -fs -o /dev/null "http://127.0.0.1:$port/" && break; sleep 0.5; done
 curl -fs -o /dev/null "http://127.0.0.1:$port/" || cannot "T3 $v did not start"
 for p in casa taller; do t3 project add "$BOX/$p" >> "$BOX/server.log" 2>&1; done
 for t in "casa/Uno" "casa/Dos" "taller/Tres"; do
