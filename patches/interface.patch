@@ -3228,10 +3228,10 @@ index 5b1fd473..b503a8ff 100644
    select: THREAD_DETAILS_PANEL_SELECT_ROW_CLASS,
 diff --git a/apps/web/src/components/chat/ThreadDetailsNotes.tsx b/apps/web/src/components/chat/ThreadDetailsNotes.tsx
 new file mode 100644
-index 00000000..70a40f76
+index 00000000..e14b410b
 --- /dev/null
 +++ b/apps/web/src/components/chat/ThreadDetailsNotes.tsx
-@@ -0,0 +1,83 @@
+@@ -0,0 +1,82 @@
 +import { useAtomValue } from "@effect/atom-react";
 +import type { EnvironmentId } from "@t3tools/contracts";
 +import { useId } from "react";
@@ -3293,7 +3293,6 @@ index 00000000..70a40f76
 +
 +export function ThreadDetailsNoteField(props: {
 +  readonly label: string;
-+  readonly placeholder: string;
 +  readonly note: ThreadDetailsNote;
 +}) {
 +  const id = useId();
@@ -3308,7 +3307,7 @@ index 00000000..70a40f76
 +        data-details-note
 +        value={note.text}
 +        readOnly={!note.ready}
-+        placeholder={note.error ?? props.placeholder}
++        placeholder={note.error ?? undefined}
 +        onChange={(event) => note.change(event.target.value)}
 +        className="field-sizing-content block max-h-60 min-h-14 w-full resize-none rounded-lg border border-foreground/12 bg-transparent px-3 py-2 text-xs leading-relaxed text-foreground outline-none wrap-anywhere placeholder:text-muted-foreground/50 focus-visible:border-foreground/40"
 +      />
@@ -3317,10 +3316,10 @@ index 00000000..70a40f76
 +}
 diff --git a/apps/web/src/components/chat/ThreadDetailsOutline.tsx b/apps/web/src/components/chat/ThreadDetailsOutline.tsx
 new file mode 100644
-index 00000000..774f0405
+index 00000000..2a9a27e7
 --- /dev/null
 +++ b/apps/web/src/components/chat/ThreadDetailsOutline.tsx
-@@ -0,0 +1,539 @@
+@@ -0,0 +1,531 @@
 +import { useAtomValue } from "@effect/atom-react";
 +import {
 +  dedupeProviderSkillsByName,
@@ -3539,16 +3538,8 @@ index 00000000..774f0405
 +      startsOpen={written > 0}
 +      writes
 +    >
-+      <ThreadDetailsNoteField
-+        label={gt`This thread`}
-+        placeholder={gt`Only for this thread`}
-+        note={thread}
-+      />
-+      <ThreadDetailsNoteField
-+        label={gt`This project`}
-+        placeholder={gt`For every thread of the project`}
-+        note={project}
-+      />
++      <ThreadDetailsNoteField label={gt`This thread`} note={thread} />
++      <ThreadDetailsNoteField label={gt`This project`} note={project} />
 +    </OutlineRow>
 +  );
 +}
