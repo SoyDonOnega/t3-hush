@@ -21,7 +21,7 @@ trap 'rm -rf "$TMP"' EXIT
 gh release download "v$mine" -R "$REPO" -p "$name.interface" -O "$TMP/now" 2>/dev/null
 [ "$key" = "$(cat "$TMP/now" 2>/dev/null)" ] && { say "installer up to date ($mine, T3 $v)"; exit 0; }
 mkdir "$TMP/all"
-cp -cR "$WEB" "$TMP/all/web" && cp -R settings install.sh LICENSE licenses "$TMP/all/" || exit 1
+cp -R "$WEB" "$TMP/all/web" && cp -R settings install.sh LICENSE licenses "$TMP/all/" || exit 1
 COPYFILE_DISABLE=1 tar --no-xattrs -czf "$TMP/$name.tar.gz" -C "$TMP/all" . || exit 1
 # install.sh saves it as tar.gz
 echo "$(shasum -a 256 "$TMP/$name.tar.gz" | cut -d' ' -f1)  tar.gz" > "$TMP/$name.tar.gz.sha256"
