@@ -241,18 +241,19 @@ await check("Ctrl+Option+Space opens the snooze menu", async () => {
   await box$().click();
 });
 
-await check("the search of the threads shows only while it is used", async () => {
+await check("the search of the threads is a magnifier without a word", async () => {
   const search = p.locator('[data-workspace-area="sidebar"] input[type=search]');
-  const shown = () => search.evaluate((e) => getComputedStyle(e.parentElement.closest("div.flex-1")).opacity + (e.placeholder ?? ""));
-  await is(shown, "0");
+  const looks = () => search.evaluate((e) => {
+    const icon = e.closest("div.flex-1").querySelector("svg");
+    return [icon.checkVisibility({ opacityProperty: true }), e.placeholder].join();
+  });
+  await is(looks, "true,");
+  await p.screenshot({ path: box + "/shots/search.png" });
   await press("Meta+E");
   await is(at, "search");
-  await is(shown, "1");
-  await p.keyboard.type("Hilo");
-  await p.screenshot({ path: box + "/shots/search.png" });
+  await is(looks, "true,");
   await press("Escape");
   await is(at, "write");
-  await is(shown, "0");
 });
 
 // The message box
