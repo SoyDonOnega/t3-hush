@@ -346,6 +346,50 @@ await check("Cmd+Shift+B shows the instructions of the project", async () => {
   if (await p.getByText("Instructions", { exact: true }).count()) await press("Meta+Shift+B");
   await box$().click();
 });
+await check("notes of the thread and of the project are kept, each in its place", async () => {
+  const notes = p.locator("textarea[data-details-note]");
+  const details = async () => {
+    await press("Meta+Shift+B");
+    await is(() => p.evaluate(() => document.activeElement.textContent.startsWith("Notes")), true);
+  };
+  const close = async () => {
+    await press("Escape");
+    await is(() => p.getByText("Notes", { exact: true }).count(), 0);
+    await is(at, "write");
+  };
+  await open("Hilo Uno");
+  await details();
+  await press("Enter");
+  await is(() => p.evaluate(() => document.activeElement.hasAttribute("data-details-note")), true);
+  await is(() => notes.first().evaluate((e) => e.readOnly), false);
+  await p.keyboard.type("nota del hilo");
+  await press("ArrowDown");
+  await is(() => notes.nth(1).evaluate((e) => e === document.activeElement), true);
+  await p.keyboard.type("nota del proyecto");
+  await close();
+  const folder = path.join(box, "data/worktrees/.notes");
+  const saved = () => ["threads", "projects"].map((kind) => fs.existsSync(path.join(folder, kind)) ? fs.readdirSync(path.join(folder, kind)).map((name) => fs.readFileSync(path.join(folder, kind, name), "utf8")).join() : "").join(" + ");
+  await is(saved, "nota del hilo + nota del proyecto");
+  // Another thread of the project has its note, not the one of the first thread.
+  await open("Hilo Dos");
+  await details();
+  await is(() => notes.nth(1).inputValue(), "nota del proyecto");
+  await is(() => notes.first().inputValue(), "");
+  await close();
+  await open("Hilo Tres");
+  await details();
+  await is(() => notes.count(), 0);
+  await close();
+  // After a reload they come from the disk.
+  await p.reload();
+  await p.waitForSelector("[data-thread-item]", { timeout: 20000 });
+  await open("Hilo Uno");
+  await details();
+  await is(() => notes.first().inputValue(), "nota del hilo");
+  await is(() => notes.nth(1).inputValue(), "nota del proyecto");
+  await p.screenshot({ path: box + "/shots/notes.png" });
+  await close();
+});
 await check("Cmd+Shift+. opens and closes the terminal, also as :", async () => {
   await press("Meta+Shift+Period");
   await is(() => count("[data-terminal-owner]"), (n) => n > 0);

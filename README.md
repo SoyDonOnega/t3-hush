@@ -48,6 +48,10 @@ Ctrl+Option+Space snoozes it: the arrow keys choose when it comes back.
 
 The work of the agent is one line. The time under each answer opens the steps. When the message box is empty, Space accepts the prompt that T3 Code suggests.
 
+### Notes
+
+Cmd+Shift+B opens a card with two notes: one for the thread and one for the whole project. Press Enter and write; they save themselves. They are plain Markdown files in `~/.t3/worktrees/.notes`, outside your projects, so they never end up in Git and the agent does not see them.
+
 ## Shortcuts
 
 | Keys | Does |
@@ -69,7 +73,7 @@ The work of the agent is one line. The time under each answer opens the steps. W
 | `Cmd+Option+R` | scheduled tasks |
 | `Cmd+Shift+L` | sidebar |
 | `Cmd+Shift+P` | right panel |
-| `Cmd+Shift+B` | tasks, context, skills and instructions |
+| `Cmd+Shift+B` | your notes, tasks, context, skills and instructions |
 | `Cmd+Shift+.` | terminal |
 
 The full list is in **Settings → Shortcuts**, with a search:
