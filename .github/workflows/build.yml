@@ -16,6 +16,7 @@ on:
         default: true
 permissions:
   contents: read
+  actions: read
 concurrency: build
 jobs:
   look:
@@ -30,8 +31,16 @@ jobs:
         run: |
           v="${ASKED:-$(gh api repos/pingdotgg/t3code/releases/latest -q .tag_name | sed 's/^v//')}"
           [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "no version: $v"; exit 1; }
+          # Failed twice with these same files: it does not fit. Once can be the network.
+          failed=0
+          for r in $(gh run list -R "$GITHUB_REPOSITORY" -w build.yml -c "$GITHUB_SHA" -s failure -L 10 --json databaseId -q '.[].databaseId'); do
+            gh run view "$r" -R "$GITHUB_REPOSITORY" --json jobs -q '.jobs[].steps[] | select(.conclusion == "failure") | .name' | grep -cxF "Build and try T3 Code $v" > found || true
+            failed=$((failed + $(cat found)))
+          done
           if [ "$GITHUB_EVENT_NAME" = schedule ] && gh release view -R "$GITHUB_REPOSITORY" --json assets -q '.assets[].name' | grep -qxF "for-t3-code-$v.interface"; then
             echo "T3 Code $v already has its interface"
+          elif [ "$GITHUB_EVENT_NAME" = schedule ] && [ "$failed" -ge 2 ]; then
+            echo "T3 Code $v does not fit these files, waiting for a change"
           else
             echo "version=$v" >> "$GITHUB_OUTPUT"
           fi
@@ -62,6 +71,7 @@ jobs:
           path: |
             ${{ runner.temp }}/shots
             ${{ runner.temp }}/out/failures.txt
+            ${{ runner.temp }}/out/failed-reason
           if-no-files-found: ignore
           retention-days: 14
       - uses: actions/upload-artifact@v4

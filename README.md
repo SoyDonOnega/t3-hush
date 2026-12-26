@@ -14,7 +14,7 @@
 
 *Hush* is what you say to a room so that you can think. It is made with ADHD in mind: what asks for your attention without needing it is gone.
 
-Version 0.1.0, for T3 Code 0.1.17 on macOS. This is an unofficial project. It is not affiliated with or endorsed by T3 Tools, Inc.
+Version 0.1.0, for T3 Code 0.1.18 on macOS. This is an unofficial project. It is not affiliated with or endorsed by T3 Tools, Inc.
 
 ## Before and after
 
@@ -133,7 +133,7 @@ With Git, Node.js and Python 3, clone the repository and run `./build.sh`. The r
 | `upstream.json` | The version of this interface and the T3 Code version the patch was made for |
 | `docs/` | The logo, the pictures and the video |
 
-GitHub looks for a new stable T3 Code every three hours, applies the patch to it, builds it and runs the tests. If everything passes, it is published by itself, with nobody looking at it first. If something fails, nothing is published and the button waits until the patch is adapted. The [builds](https://github.com/SoyDonOnega/t3-hush/actions/workflows/build.yml) are public.
+GitHub looks for a new stable T3 Code every three hours, applies the patch to it, builds it and runs the tests. If everything passes, it is published by itself, with nobody looking at it first. If something fails, nothing is published and the button waits until the patch is adapted. After two failures with the same files it stops trying until something changes. The [builds](https://github.com/SoyDonOnega/t3-hush/actions/workflows/build.yml) are public.
 
 ## Tests
 

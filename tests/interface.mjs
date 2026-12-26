@@ -136,11 +136,15 @@ try {
     localStorage.setItem(key + ":test", "1");
     localStorage.setItem(key, JSON.stringify(mine));
   }, settings);
-  await p.goto(link);
+  // The app can move on to another page while this one opens. If it did not get in, home() fails below.
+  await p.goto(link).catch((error) => {
+    if (!String(error).includes("ERR_ABORTED")) throw error;
+  });
   await p.waitForTimeout(2500);
   const start = p.getByRole("button", { name: "Start", exact: true });
   if (await start.count()) await start.click();
-  await home();
+  // T3 Code goes to its first page by itself, which can cut this one short.
+  await home().catch(() => p.waitForTimeout(1000).then(home)).catch(() => p.waitForTimeout(3000).then(home));
 } catch (error) {
   await p.screenshot({ path: box + "/shots/start.png" }).catch(() => {});
   console.log("FAIL opens: " + String(error).split("\n")[0], errors.join(" | "));
@@ -154,7 +158,8 @@ await check("Tab chooses in the list and Tab goes back", async () => {
   await is(at, "row");
   await is(() => rotation(":focus"), "-45deg");
   const first = await row();
-  await press("ArrowDown");
+  // The open thread is the last one, so the others are above it.
+  await press("ArrowUp");
   await is(row, (key) => key !== first && key !== null);
   await press("Tab");
   await is(at, "write");
