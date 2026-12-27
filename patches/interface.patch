@@ -33164,7 +33164,7 @@ index 246afda8..589f42e1 100644
      unsnoozeThread,
      pinThread,
 diff --git a/apps/web/src/index.css b/apps/web/src/index.css
-index 318598b5..ec93ae99 100644
+index 318598b5..0fcee97b 100644
 --- a/apps/web/src/index.css
 +++ b/apps/web/src/index.css
 @@ -1689,6 +1689,11 @@ html[data-theme-id] [data-chat-header] [data-toolbar-control] {
@@ -33196,7 +33196,7 @@ index 318598b5..ec93ae99 100644
  .chat-markdown strong {
    font-weight: 700;
  }
-@@ -2996,14 +3011,383 @@ code {
+@@ -2996,14 +3011,402 @@ code {
  [data-workspace-area]:focus-visible {
    outline: none;
  }
@@ -33338,11 +33338,30 @@ index 318598b5..ec93ae99 100644
 +[data-chat-composer-footer-controls="true"] [data-chat-provider-model-picker-icon] {
 +  display: none;
 +}
++/* t3-extras: no scroll bars anywhere. The wheel, two fingers and the keys still move everything. */
++:root {
++  --app-scrollbar-width: 0px !important;
++}
++*:not(iframe) {
++  scrollbar-width: none !important;
++}
++*:not(iframe)::-webkit-scrollbar {
++  display: none !important;
++}
++[data-slot="scroll-area-scrollbar"],
++[data-slot="scroll-area-corner"] {
++  display: none !important;
++}
++/* Whatever is under the chat, such as the terminal, stays clear of that. */
++[data-chat-composer-overlay="true"] {
++  clip-path: inset(-100vh -100vw 0 -100vw);
++}
 +[data-chat-composer-main-surface="true"] {
 +  border-top: 1px solid color-mix(in srgb, var(--foreground) 14%, transparent);
 +  border-radius: 0;
 +  background: var(--background);
-+  box-shadow: none;
++  /* The conversation ends at the line: it does not show again in the gap under the box. */
++  box-shadow: 0 6rem 0 var(--background);
 +  &::before,
 +  &::after {
 +    display: none;

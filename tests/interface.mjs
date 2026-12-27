@@ -495,6 +495,52 @@ await check("the conversation never gets a frame around it", async () => {
   });
   if (/solid/.test(frame)) throw new Error(frame);
 });
+await check("the conversation does not show under the message box", async () => {
+  await open("Hilo Uno");
+  const box = await p.evaluate(() => {
+    // Painted, so that any of it that shows can be told apart from the page.
+    document.querySelector(".messages-timeline-scroll").style.background = "rgb(255, 0, 0)";
+    const line = document.querySelector('[data-chat-composer-main-surface="true"]').getBoundingClientRect();
+    const end = document.querySelector('[data-chat-composer-overlay="true"]').getBoundingClientRect().bottom;
+    return { x: line.x, y: line.y - 40, width: line.width, height: end - line.y + 40 };
+  });
+  const png = (await p.screenshot({ clip: box })).toString("base64");
+  const [above, under] = await p.evaluate(async (png) => {
+    document.querySelector(".messages-timeline-scroll").style.background = "";
+    const image = new Image();
+    image.src = "data:image/png;base64," + png;
+    await image.decode();
+    const canvas = Object.assign(document.createElement("canvas"), { width: image.width, height: image.height });
+    const context = canvas.getContext("2d");
+    context.drawImage(image, 0, 0);
+    const red = (y, height) => {
+      const { data } = context.getImageData(4, y, image.width - 8, height);
+      let count = 0;
+      for (let i = 0; i < data.length; i += 4) if (data[i] > 200 && data[i + 1] < 60) count++;
+      return count;
+    };
+    return [red(0, 30), red(44, image.height - 44)];
+  }, png);
+  await is(async () => above > 0, true);
+  await is(async () => under, 0);
+});
+await check("no scroll bars anywhere", async () => {
+  await open("Hilo Uno");
+  const bars = () =>
+    p.evaluate(() =>
+      [...document.querySelectorAll("*")]
+        .filter((e) => e.tagName !== "IFRAME")
+        .filter((e) => getComputedStyle(e).scrollbarWidth !== "none" || (e.dataset.slot === "scroll-area-scrollbar" && e.getClientRects().length > 0))
+        .map((e) => e.tagName + "." + e.className)
+        .slice(0, 3)
+        .join(),
+    );
+  await is(bars, "");
+  await press("Meta+Comma");
+  await p.waitForTimeout(500);
+  await is(bars, "");
+  await press("Escape");
+});
 await check("the update button waits for this interface", async () => {
   const page = await browser.newPage();
   let published = false;
