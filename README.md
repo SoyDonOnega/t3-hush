@@ -2,7 +2,7 @@
 
 **Shh! Lights out. Work on.** A quieter [T3 Code](https://github.com/pingdotgg/t3code) that you drive from the keyboard.
 
-▶ [Watch the 67-second tour](docs/t3-hush.mp4)
+▶ The 67-second tour. It starts muted: turn the sound on in the player.
 
 - **Less on the screen.** One line per thread, a message box without a box and no window of details next to the chat. What you do not need now is one key away.
 - **Threads without the mouse.** Tab to choose, Enter to write, Option+Space for a new one. See [Moving between threads](#moving-between-threads).
