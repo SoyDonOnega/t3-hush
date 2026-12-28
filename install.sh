@@ -122,7 +122,7 @@ tell() { osascript -e "display notification \"$1\" with title \"T3 Code\"" >/dev
 auto() {
   [ -f "$DIR/version" ] || exit 0
   # The Mac may have just woken up, or T3 Code may still be updating.
-  for _ in $(seq 30); do curl -fsI -m 5 https://github.com >/dev/null 2>&1 && break; sleep 10; done
+  for _ in $(seq 120); do curl -fsI -m 5 https://github.com >/dev/null 2>&1 && break; sleep 10; done
   curl -fsI -m 5 https://github.com >/dev/null 2>&1 || exit 0
 }
 
