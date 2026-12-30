@@ -2,28 +2,34 @@
 
 Ideas for T3 Hush. Nothing here is built or promised.
 
-## A game to learn the shortcuts
+## Shh, a game to learn the shortcuts
 
-*Lights out*: a dark room full of lamps, one for each thing you can do. A lamp lights up with an action, such as "settle the thread", and you turn it off with its keys. When the room is dark, you know them.
+It is night and everyone in the house is asleep. You cross it in the dark, and each door opens with a shortcut. If you press the wrong keys or take too long, the floor creaks. Three creaks and someone wakes up.
 
 ### How it plays
 
-- Rounds of one minute, only with the keyboard.
-- It starts with five shortcuts and adds more when you know those.
-- If you do not know one, the keys appear after three seconds. That lamp comes back sooner.
-- The ones you miss most come up first the next day.
-- No points against others. At the end you see which ones you know and which ones are left.
+- Each door says what you want to do, such as "settle the thread". You open it with its keys.
+- One house takes about a minute, only with the keyboard.
+- The first house has five doors. The next ones add more when you know those.
+- If you do not know one, the keys appear after three seconds and the floor creaks a little. That door comes back sooner.
+- The ones you miss most come first the next day.
+- At the end you see which ones you know and which ones are left. No points against others.
+
+### The second level
+
+The doors become threads that arrive one by one: settle this one, snooze that one, bring back the one you closed by mistake. It is the same work as in the app, with threads that are not real.
 
 ### Rules
 
 - It reads the shortcuts from your settings, so it teaches your keys if you changed them.
 - While you play, the keys do nothing to your threads.
 - It never opens by itself. You open it from **Settings → Shortcuts**.
+- Every creak can be seen as well as heard, so it also works with the sound off.
 - What you miss stays on your computer.
 
 ### First version
 
-One room, the shortcuts of the README and one round of a minute. It works if, after three rounds, a new person can settle, snooze and open a thread without looking.
+One house with five doors: settle, bring back, snooze, choose a thread and search. It works if, after three rounds, a new person does the five without looking.
 
 ### Open questions
 
