@@ -2,9 +2,9 @@
 
 Ideas for T3 Hush. Nothing here is built or promised.
 
-## Shh, a game to learn the shortcuts
+## <img src="docs/shh.svg" alt="" width="32" height="32" align="top"> Shh, a game to learn the shortcuts
 
-It is night and everyone in the house is asleep. You cross it in the dark, and each door opens with a shortcut. If you press the wrong keys or take too long, the floor creaks. Three creaks and someone wakes up.
+It is night and everyone in the house is asleep. You cross it in the dark with a candle, and each door opens with a shortcut. If you press the wrong keys or take too long, the floor creaks. Three creaks and someone wakes up.
 
 ### How it plays
 
